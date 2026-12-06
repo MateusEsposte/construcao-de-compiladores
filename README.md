@@ -49,20 +49,29 @@ verifica incompatibilidade entre origem PIC A e destino PIC 9 em MOVE,
 identificadores duplicados no mesmo escopo, destinos PERFORM/GO TO não
 declarados e operações de arquivo sem SELECT e FD correspondentes.
 
+O compilador também pode traduzir diretamente para C, sem código
+intermediário. COPYbooks `.cpy` são expandidos antes das análises e procurados
+na mesma pasta do fonte COBOL. O gerador traduz o subconjunto implementado e
+emite erro explícito para instruções ainda não suportadas; blocos `EXEC`
+externos são omitidos com aviso, pois não há tradutor SQL/CICS.
+
 ## Compilar e executar
 
 No PowerShell, dentro desta pasta:
 
 ```powershell
-gcc -std=c11 -Wall -Wextra -Wpedantic -Werror main.c parser.c lexer.c token.c -o compilador.exe
+gcc -std=c11 -Wall -Wextra -Wpedantic -Werror main.c compiler.c codegen.c parser.c lexer.c token.c -o compilador.exe
 .\compilador.exe .\teste.cob
+.\compilador.exe .\teste.cob -o .\teste_gerado.c
 .\compilador.exe --tokens .\teste.cob
 ```
 
-Se o caminho não for informado, o programa tenta abrir `teste.cob` no
-diretório atual. O programa informa erros léxicos, sintáticos e semânticos com
-a posição no arquivo e retorna código `1` quando encontra erros. A opção
-`--tokens` mantém a saída detalhada do analisador léxico.
+Se o caminho do fonte não for informado, o programa tenta abrir `teste.cob` no
+diretório atual. Sem `-o`, o C gerado usa o mesmo caminho do fonte com extensão
+`.c`. O programa informa erros léxicos, sintáticos, semânticos e de geração
+com a posição no arquivo, retorna código `1` quando encontra erros e não
+publica saída C parcial. A opção `--tokens` mantém a saída detalhada do
+analisador léxico.
 
 ## Testes
 
@@ -71,6 +80,10 @@ gcc -std=c11 -Wall -Wextra -Wpedantic -Werror test_lexer.c lexer.c token.c -o te
 .\test_lexer.exe
 gcc -std=c11 -Wall -Wextra -Wpedantic -Werror test_parser.c parser.c lexer.c token.c -o test_parser.exe
 .\test_parser.exe
+gcc -std=c11 -Wall -Wextra -Wpedantic -Werror test_codegen.c codegen.c lexer.c token.c -o test_codegen.exe
+.\test_codegen.exe
+gcc -std=c11 -Wall -Wextra -Wpedantic -Werror test_compiler.c compiler.c codegen.c parser.c lexer.c token.c -o test_compiler.exe
+.\test_compiler.exe
 ```
 
 A bateria cobre palavras-chave e identificadores, operadores, números com
@@ -115,5 +128,7 @@ Todos terminaram com código de saída `0` e nenhum `TOK_ERROR`:
 
 Os sete fontes COBOL originais também foram usados para validar a análise
 sintática. O parser reconhece os comandos e construções presentes nesses
-exemplos, mas não cobre toda a linguagem COBOL nem valida a semântica dos
-programas.
+exemplos e aplica as verificações semânticas descritas acima, mas não cobre
+toda a linguagem COBOL. A cobertura do gerador C é menor: construções ainda
+não implementadas causam erro de geração em vez de produzirem uma tradução
+incompleta.

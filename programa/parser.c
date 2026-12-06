@@ -76,7 +76,8 @@ static void report(Parser *parser, const char *format, ...)
 {
     va_list arguments;
 
-    fprintf(parser->diagnostics, "Erro sintatico na linha %d, coluna %d: ",
+    fprintf(parser->diagnostics,
+            "Erro E sintatico na linha %d, coluna %d: ",
             parser->current.line, parser->current.column);
     va_start(arguments, format);
     vfprintf(parser->diagnostics, format, arguments);
@@ -91,7 +92,7 @@ static void report_semantic(Parser *parser, int line, int column,
     va_list arguments;
 
     fprintf(parser->diagnostics,
-            "Erro semantico na linha %d, coluna %d: ", line, column);
+            "Erro E semantico na linha %d, coluna %d: ", line, column);
     va_start(arguments, format);
     vfprintf(parser->diagnostics, format, arguments);
     va_end(arguments);
