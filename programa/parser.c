@@ -1,10 +1,44 @@
 #include "parser.h"
 
 #include <ctype.h>
+#include <stdlib.h>
 #include <stdarg.h>
 #include <string.h>
 
 #include "lexer.h"
+
+#define SEMANTIC_NAME_SIZE 128
+#define SEMANTIC_PATH_SIZE 512
+
+typedef struct {
+    char name[SEMANTIC_NAME_SIZE];
+    char parent_path[SEMANTIC_PATH_SIZE];
+    char fd_owner[SEMANTIC_NAME_SIZE];
+    char picture_kind;
+    int level;
+    int section;
+    int line;
+    int column;
+} DataSymbol;
+
+typedef struct {
+    char name[SEMANTIC_NAME_SIZE];
+    int selected;
+    int has_fd;
+} FileSymbol;
+
+typedef struct {
+    char name[SEMANTIC_NAME_SIZE];
+    int line;
+    int column;
+    int is_write;
+} FileUse;
+
+typedef struct {
+    char name[SEMANTIC_NAME_SIZE];
+    int line;
+    int column;
+} NamedReference;
 
 typedef struct {
     Lexer lexer;
@@ -13,6 +47,22 @@ typedef struct {
     FILE *diagnostics;
     int errors;
     int decimal_point_is_comma;
+    DataSymbol *data_symbols;
+    size_t data_symbol_count;
+    size_t data_symbol_capacity;
+    FileSymbol *file_symbols;
+    size_t file_symbol_count;
+    size_t file_symbol_capacity;
+    FileUse *file_uses;
+    size_t file_use_count;
+    size_t file_use_capacity;
+    NamedReference *procedure_targets;
+    size_t procedure_target_count;
+    size_t procedure_target_capacity;
+    NamedReference *procedure_labels;
+    size_t procedure_label_count;
+    size_t procedure_label_capacity;
+    char current_fd_name[SEMANTIC_NAME_SIZE];
 } Parser;
 
 static void advance(Parser *parser)
@@ -26,13 +76,88 @@ static void report(Parser *parser, const char *format, ...)
 {
     va_list arguments;
 
-    fprintf(parser->diagnostics, "Erro sintatico na linha %d, coluna %d: ",
+    fprintf(parser->diagnostics,
+            "Erro E sintatico na linha %d, coluna %d: ",
             parser->current.line, parser->current.column);
     va_start(arguments, format);
     vfprintf(parser->diagnostics, format, arguments);
     va_end(arguments);
     fputc('\n', parser->diagnostics);
     parser->errors++;
+}
+
+static void report_semantic(Parser *parser, int line, int column,
+                            const char *format, ...)
+{
+    va_list arguments;
+
+    fprintf(parser->diagnostics,
+            "Erro E semantico na linha %d, coluna %d: ", line, column);
+    va_start(arguments, format);
+    vfprintf(parser->diagnostics, format, arguments);
+    va_end(arguments);
+    fputc('\n', parser->diagnostics);
+    parser->errors++;
+}
+
+static int reserve_array(void **array, size_t *capacity, size_t count,
+                         size_t item_size)
+{
+    if (count < *capacity) {
+        return 1;
+    }
+
+    size_t new_capacity = *capacity == 0 ? 16 : *capacity * 2;
+    if (new_capacity < *capacity || new_capacity > (size_t)-1 / item_size) {
+        return 0;
+    }
+    void *new_array = realloc(*array, new_capacity * item_size);
+    if (new_array == NULL) {
+        return 0;
+    }
+    *array = new_array;
+    *capacity = new_capacity;
+    return 1;
+}
+
+static void copy_name(char destination[SEMANTIC_NAME_SIZE],
+                      const char *source)
+{
+    if (source == NULL) {
+        destination[0] = '\0';
+        return;
+    }
+    snprintf(destination, SEMANTIC_NAME_SIZE, "%s", source);
+}
+
+static int semantic_names_equal(const char *left, const char *right)
+{
+    if (left == NULL || right == NULL) {
+        return 0;
+    }
+    while (*left != '\0' && *right != '\0' &&
+           toupper((unsigned char)*left) == toupper((unsigned char)*right)) {
+        left++;
+        right++;
+    }
+    return *left == '\0' && *right == '\0';
+}
+
+static int add_named_reference(Parser *parser, NamedReference **items,
+                               size_t *count, size_t *capacity,
+                               const char *name, int line, int column)
+{
+    if (!reserve_array((void **)items, capacity, *count,
+                       sizeof(**items))) {
+        report_semantic(parser, line, column,
+                        "memoria insuficiente ao registrar identificador");
+        return 0;
+    }
+    copy_name((*items)[*count].name, name);
+    (*items)[*count].line = line;
+    (*items)[*count].column = column;
+    (*count)++;
+    return 1;
 }
 
 static void report_lexical_error(Parser *parser)
@@ -194,21 +319,42 @@ static int is_relation(const Parser *parser)
 static int parse_expression(Parser *parser);
 static int is_procedure_header(const Parser *parser);
 
-static int parse_data_reference(Parser *parser)
+static int parse_data_reference_detail(Parser *parser,
+                                       char name[SEMANTIC_NAME_SIZE],
+                                       char qualifiers[SEMANTIC_PATH_SIZE])
 {
     if (is_procedure_header(parser)) {
         report(parser, "esperado operando antes do proximo cabecalho");
         return 0;
     }
 
+    if (name != NULL) {
+        copy_name(name, parser->current.lexeme);
+    }
+    if (qualifiers != NULL) {
+        qualifiers[0] = '\0';
+    }
     if (!parse_name(parser)) {
         return 0;
     }
 
     while (word_is(parser, "OF") || word_is(parser, "IN")) {
         advance(parser);
+        char qualifier[SEMANTIC_NAME_SIZE];
+        copy_name(qualifier, parser->current.lexeme);
         if (!parse_name(parser)) {
             return 0;
+        }
+        if (qualifiers != NULL) {
+            size_t used = strlen(qualifiers);
+            if (used + strlen(qualifier) + 2 < SEMANTIC_PATH_SIZE) {
+                if (used != 0) {
+                    qualifiers[used++] = '/';
+                    qualifiers[used] = '\0';
+                }
+                strncat(qualifiers, qualifier,
+                        SEMANTIC_PATH_SIZE - used - 1);
+            }
         }
     }
 
@@ -231,6 +377,112 @@ static int parse_data_reference(Parser *parser)
     }
 
     return 1;
+}
+
+static int parse_data_reference(Parser *parser)
+{
+    return parse_data_reference_detail(parser, NULL, NULL);
+}
+
+static int path_has_qualifiers(const char *parent_path, const char *qualifiers)
+{
+    if (parent_path == NULL || qualifiers == NULL || qualifiers[0] == '\0') {
+        return 0;
+    }
+    while (*parent_path != '\0' && *qualifiers != '\0' &&
+           toupper((unsigned char)*parent_path) ==
+               toupper((unsigned char)*qualifiers)) {
+        parent_path++;
+        qualifiers++;
+    }
+    return *qualifiers == '\0' &&
+           (*parent_path == '\0' || *parent_path == '/');
+}
+
+static DataSymbol *find_data_symbol(Parser *parser, const char *name,
+                                    const char *qualifiers)
+{
+    DataSymbol *match = NULL;
+    for (size_t i = 0; i < parser->data_symbol_count; i++) {
+        DataSymbol *symbol = &parser->data_symbols[i];
+        if (!semantic_names_equal(symbol->name, name) ||
+            (qualifiers != NULL && qualifiers[0] != '\0' &&
+             !path_has_qualifiers(symbol->parent_path, qualifiers))) {
+            continue;
+        }
+        if (match != NULL) {
+            return NULL;
+        }
+        match = symbol;
+    }
+    return match;
+}
+
+static FileSymbol *find_file_symbol(Parser *parser, const char *name,
+                                    int create)
+{
+    for (size_t i = 0; i < parser->file_symbol_count; i++) {
+        if (semantic_names_equal(parser->file_symbols[i].name, name)) {
+            return &parser->file_symbols[i];
+        }
+    }
+    if (!create ||
+        !reserve_array((void **)&parser->file_symbols,
+                       &parser->file_symbol_capacity,
+                       parser->file_symbol_count,
+                       sizeof(*parser->file_symbols))) {
+        return NULL;
+    }
+    FileSymbol *file = &parser->file_symbols[parser->file_symbol_count++];
+    memset(file, 0, sizeof(*file));
+    copy_name(file->name, name);
+    return file;
+}
+
+static int add_file_use(Parser *parser, const char *name, int line, int column,
+                        int is_write)
+{
+    if (!reserve_array((void **)&parser->file_uses,
+                       &parser->file_use_capacity, parser->file_use_count,
+                       sizeof(*parser->file_uses))) {
+        report_semantic(parser, line, column,
+                        "memoria insuficiente ao registrar operacao de arquivo");
+        return 0;
+    }
+    FileUse *use = &parser->file_uses[parser->file_use_count++];
+    copy_name(use->name, name);
+    use->line = line;
+    use->column = column;
+    use->is_write = is_write;
+    return 1;
+}
+
+static int parse_file_reference(Parser *parser, int is_write)
+{
+    char name[SEMANTIC_NAME_SIZE];
+    int line = parser->current.line;
+    int column = parser->current.column;
+    copy_name(name, parser->current.lexeme);
+
+    if (!parse_data_reference(parser)) {
+        return 0;
+    }
+    return add_file_use(parser, name, line, column, is_write);
+}
+
+static int parse_procedure_target(Parser *parser)
+{
+    char name[SEMANTIC_NAME_SIZE];
+    int line = parser->current.line;
+    int column = parser->current.column;
+    copy_name(name, parser->current.lexeme);
+    if (!parse_name(parser)) {
+        return 0;
+    }
+    return add_named_reference(parser, &parser->procedure_targets,
+                               &parser->procedure_target_count,
+                               &parser->procedure_target_capacity,
+                               name, line, column);
 }
 
 static int parse_primary(Parser *parser)
@@ -449,6 +701,67 @@ static int parse_operand_list(Parser *parser, int required)
     return 1;
 }
 
+static int parse_move_operand_list(Parser *parser, int required,
+                                   int is_target, int *has_alpha_source)
+{
+    int count = 0;
+    while (parser->current.type != TOK_EOF &&
+           !is_statement_start(parser) &&
+           !is_type(parser, TOK_PERIOD) &&
+           !is_type(parser, TOK_ELSE) &&
+           !is_type(parser, TOK_END_IF) &&
+           !is_type(parser, TOK_END_SEARCH) &&
+           !is_type(parser, TOK_END_EVALUATE) &&
+           !is_type(parser, TOK_WHEN) &&
+           !is_type(parser, TOK_AT) &&
+           !is_type(parser, TOK_END) &&
+           !is_type(parser, TOK_INVALID) &&
+           !is_procedure_header(parser) &&
+           !word_is(parser, "END-PERFORM") &&
+           !word_is(parser, "END-WRITE") &&
+           !word_is(parser, "TO") && !word_is(parser, "FROM") &&
+           !word_is(parser, "BY") && !word_is(parser, "GIVING") &&
+           !word_is(parser, "REMAINDER") &&
+           !is_type(parser, TOK_INTO) &&
+           !word_is(parser, "UNTIL") &&
+           !word_is(parser, "INVALID") &&
+           !word_is(parser, "NOT") &&
+           !word_is(parser, "ON") &&
+           !word_is(parser, "WITH")) {
+        char name[SEMANTIC_NAME_SIZE];
+        char qualifiers[SEMANTIC_PATH_SIZE];
+        int is_reference = is_name(parser) && !word_is(parser, "FUNCTION");
+        int line = parser->current.line;
+        int column = parser->current.column;
+        if (is_reference) {
+            copy_name(name, parser->current.lexeme);
+            if (!parse_data_reference_detail(parser, name, qualifiers)) {
+                return 0;
+            }
+            DataSymbol *symbol =
+                find_data_symbol(parser, name, qualifiers);
+            if (!is_target && symbol != NULL &&
+                symbol->picture_kind == 'A') {
+                *has_alpha_source = 1;
+            } else if (is_target && *has_alpha_source &&
+                       symbol != NULL && symbol->picture_kind == 'N') {
+                report_semantic(parser, line, column,
+                                "MOVE de dado PIC A para destino numerico PIC 9");
+            }
+        } else if (!parse_primary(parser)) {
+            return 0;
+        }
+        count++;
+        accept_type(parser, TOK_COMMA);
+    }
+
+    if (required && count == 0) {
+        report(parser, "esperado ao menos um operando");
+        return 0;
+    }
+    return 1;
+}
+
 static int parse_statements(Parser *parser, int stop_else,
                             int stop_end_if, int stop_end_search,
                             int stop_end_evaluate);
@@ -492,7 +805,8 @@ static int parse_statement(Parser *parser, int enclosing_stop_else)
     }
 
     if (accept_word(parser, "GO")) {
-        return expect_type(parser, TOK_TO, "TO") && parse_name(parser);
+        return expect_type(parser, TOK_TO, "TO") &&
+               parse_procedure_target(parser);
     }
 
     if (word_is(parser, "EXEC")) {
@@ -577,9 +891,10 @@ static int parse_statement(Parser *parser, int enclosing_stop_else)
     }
 
     if (accept_type(parser, TOK_MOVE)) {
-        if (!parse_operand_list(parser, 1) ||
+        int has_alpha_source = 0;
+        if (!parse_move_operand_list(parser, 1, 0, &has_alpha_source) ||
             !expect_type(parser, TOK_TO, "TO") ||
-            !parse_operand_list(parser, 1)) {
+            !parse_move_operand_list(parser, 1, 1, &has_alpha_source)) {
             return 0;
         }
         return 1;
@@ -734,7 +1049,7 @@ static int parse_statement(Parser *parser, int enclosing_stop_else)
             }
             return expect_word(parser, "END-PERFORM");
         } else if (is_name(parser)) {
-            if (!parse_name(parser)) {
+            if (!parse_procedure_target(parser)) {
                 return 0;
             }
         } else if (!parse_statements(parser, enclosing_stop_else, 0, 0, 0)) {
@@ -906,7 +1221,7 @@ static int parse_statement(Parser *parser, int enclosing_stop_else)
                        "esperado modo INPUT, OUTPUT, I-O ou EXTEND em OPEN");
                 return 0;
             }
-            if (!parse_data_reference(parser)) {
+            if (!parse_file_reference(parser, 0)) {
                 return 0;
             }
             while (is_name(parser) && !is_statement_start(parser) &&
@@ -927,17 +1242,17 @@ static int parse_statement(Parser *parser, int enclosing_stop_else)
     }
 
     if (accept_type(parser, TOK_CLOSE)) {
-        if (!parse_data_reference(parser)) {
+        if (!parse_file_reference(parser, 0)) {
             return 0;
         }
         while (is_name(parser) && !is_statement_start(parser) &&
-               parse_data_reference(parser)) {
+               parse_file_reference(parser, 0)) {
         }
         return 1;
     }
 
     if (accept_type(parser, TOK_READ)) {
-        if (!parse_name(parser)) {
+        if (!parse_file_reference(parser, 0)) {
             return 0;
         }
         accept_type(parser, TOK_RECORD);
@@ -986,7 +1301,16 @@ static int parse_statement(Parser *parser, int enclosing_stop_else)
     }
 
     if (accept_type(parser, TOK_WRITE)) {
-        if (!parse_name(parser)) {
+        if (!is_name(parser)) {
+            report(parser, "esperado nome de registro em WRITE");
+            return 0;
+        }
+        char record_name[SEMANTIC_NAME_SIZE];
+        int line = parser->current.line;
+        int column = parser->current.column;
+        copy_name(record_name, parser->current.lexeme);
+        if (!parse_name(parser) ||
+            !add_file_use(parser, record_name, line, column, 1)) {
             return 0;
         }
         if (accept_word(parser, "FROM") && !parse_data_reference(parser)) {
@@ -1198,13 +1522,27 @@ static int parse_environment_text(Parser *parser, const char *clause,
 
 static int parse_select_clause(Parser *parser)
 {
-    if (!expect_type(parser, TOK_SELECT, "SELECT") ||
-        !parse_name(parser) ||
+    if (!expect_type(parser, TOK_SELECT, "SELECT") || !is_name(parser)) {
+        if (parser->errors == 0) {
+            report(parser, "esperado nome de arquivo apos SELECT");
+        }
+        return 0;
+    }
+
+    char file_name[SEMANTIC_NAME_SIZE];
+    copy_name(file_name, parser->current.lexeme);
+    if (!parse_name(parser) ||
         !expect_type(parser, TOK_ASSIGN, "ASSIGN") ||
         !expect_type(parser, TOK_TO, "TO") ||
         !parse_clause_value(parser)) {
         return 0;
     }
+    FileSymbol *file = find_file_symbol(parser, file_name, 1);
+    if (file == NULL) {
+        report(parser, "memoria insuficiente ao registrar SELECT");
+        return 0;
+    }
+    file->selected = 1;
 
     while (!is_type(parser, TOK_PERIOD) && !is_type(parser, TOK_EOF)) {
         if (accept_type(parser, TOK_FILE)) {
@@ -1460,7 +1798,7 @@ static void append_picture_char(int c, int *symbols, int *data_symbols,
     (*symbols)++;
 }
 
-static int parse_picture(Parser *parser)
+static int parse_picture(Parser *parser, char *picture_kind)
 {
     int symbols = 0;
     int data_symbols = 0;
@@ -1469,6 +1807,9 @@ static int parse_picture(Parser *parser)
     int digits_before_decimal = 0;
     int digits_after_decimal = 0;
     int invalid = 0;
+    int has_alpha = 0;
+    int has_numeric = 0;
+    int has_other_data = 0;
 
     while (!is_type(parser, TOK_EOF)) {
         if (is_type(parser, TOK_IDENTIFIER) ||
@@ -1483,6 +1824,10 @@ static int parse_picture(Parser *parser)
             const unsigned char *text =
                 (const unsigned char *)parser->current.lexeme;
             while (text != NULL && *text != '\0') {
+                int symbol = toupper(*text);
+                has_alpha |= symbol == 'A';
+                has_numeric |= symbol == '9';
+                has_other_data |= symbol == 'X' || symbol == 'Z';
                 append_picture_char(*text, &symbols, &data_symbols,
                                     &seen_sign, &seen_decimal,
                                     &digits_before_decimal,
@@ -1529,6 +1874,8 @@ static int parse_picture(Parser *parser)
         report(parser, "cadeia PIC invalida");
         return 0;
     }
+    *picture_kind = has_alpha && !has_numeric && !has_other_data ? 'A' :
+                    has_numeric && !has_alpha && !has_other_data ? 'N' : '?';
     return 1;
 }
 
@@ -1537,6 +1884,10 @@ typedef struct {
     int has_picture;
     int has_children;
     int has_screen_attributes;
+    char name[SEMANTIC_NAME_SIZE];
+    char picture_kind;
+    int line;
+    int column;
 } DataEntry;
 
 static int finish_data_entry(Parser *parser, const DataEntry *entry)
@@ -1600,6 +1951,10 @@ static int parse_data_entry(Parser *parser, DataEntry *entry, int section)
     entry->has_picture = 0;
     entry->has_children = 0;
     entry->has_screen_attributes = 0;
+    entry->name[0] = '\0';
+    entry->picture_kind = '?';
+    entry->line = parser->current.line;
+    entry->column = parser->current.column;
 
     int position;
     if (section == 4 && accept_word(parser, "BLANK")) {
@@ -1616,8 +1971,16 @@ static int parse_data_entry(Parser *parser, DataEntry *entry, int section)
             return 0;
         }
         entry->has_screen_attributes = 1;
-    } else if (!parse_name(parser)) {
-        return 0;
+    } else {
+        entry->line = parser->current.line;
+        entry->column = parser->current.column;
+        copy_name(entry->name, parser->current.lexeme);
+        if (!parse_name(parser)) {
+            return 0;
+        }
+        if (semantic_names_equal(entry->name, "FILLER")) {
+            entry->name[0] = '\0';
+        }
     }
 
     int has_value = 0;
@@ -1629,7 +1992,7 @@ static int parse_data_entry(Parser *parser, DataEntry *entry, int section)
                 return 0;
             }
             accept_word(parser, "IS");
-            if (!parse_picture(parser)) {
+            if (!parse_picture(parser, &entry->picture_kind)) {
                 return 0;
             }
             entry->has_picture = 1;
@@ -1772,9 +2135,23 @@ static int is_data_section(const Parser *parser)
 
 static int parse_file_description(Parser *parser)
 {
-    if (!accept_type(parser, TOK_FD) && !accept_word(parser, "SD")) {
+    int is_fd = accept_type(parser, TOK_FD);
+    if (!is_fd && !accept_word(parser, "SD")) {
         report(parser, "esperado FD ou SD");
         return 0;
+    }
+    if (!is_name(parser)) {
+        report(parser, "esperado nome apos FD ou SD");
+        return 0;
+    }
+    copy_name(parser->current_fd_name, is_fd ? parser->current.lexeme : "");
+    if (is_fd) {
+        FileSymbol *file = find_file_symbol(parser, parser->current_fd_name, 1);
+        if (file == NULL) {
+            report(parser, "memoria insuficiente ao registrar FD");
+            return 0;
+        }
+        file->has_fd = 1;
     }
     if (!parse_name(parser)) {
         return 0;
@@ -1852,6 +2229,49 @@ static int finish_data_stack(Parser *parser, DataEntry *entries, int *depth)
     return 1;
 }
 
+static int add_data_symbol(Parser *parser, const DataEntry *entry,
+                          const DataEntry *parents, int depth, int section)
+{
+    if (entry->name[0] == '\0') {
+        return 1;
+    }
+    if (!reserve_array((void **)&parser->data_symbols,
+                       &parser->data_symbol_capacity,
+                       parser->data_symbol_count,
+                       sizeof(*parser->data_symbols))) {
+        report_semantic(parser, entry->line, entry->column,
+                        "memoria insuficiente ao registrar declaracao");
+        return 0;
+    }
+
+    DataSymbol *symbol =
+        &parser->data_symbols[parser->data_symbol_count++];
+    memset(symbol, 0, sizeof(*symbol));
+    copy_name(symbol->name, entry->name);
+    symbol->picture_kind = entry->picture_kind;
+    symbol->level = entry->level;
+    symbol->section = section;
+    symbol->line = entry->line;
+    symbol->column = entry->column;
+    for (int i = depth - 1; i >= 0; i--) {
+        if (parents[i].name[0] != '\0') {
+            size_t used = strlen(symbol->parent_path);
+            if (used != 0 && used + 1 < sizeof(symbol->parent_path)) {
+                symbol->parent_path[used++] = '/';
+                symbol->parent_path[used] = '\0';
+            }
+            if (used < sizeof(symbol->parent_path)) {
+                strncat(symbol->parent_path, parents[i].name,
+                        sizeof(symbol->parent_path) - used - 1);
+            }
+        }
+    }
+    if (section == 1 && entry->level == 1) {
+        copy_name(symbol->fd_owner, parser->current_fd_name);
+    }
+    return 1;
+}
+
 static int parse_data(Parser *parser)
 {
     if (!parse_division_header(parser, TOK_DATA)) {
@@ -1868,6 +2288,9 @@ static int parse_data(Parser *parser)
             if (!finish_data_stack(parser, entries, &depth) ||
                 !parse_data_section_header(parser, &section)) {
                 return 0;
+            }
+            if (section != 1) {
+                parser->current_fd_name[0] = '\0';
             }
             previous_entry = 0;
             continue;
@@ -1886,7 +2309,7 @@ static int parse_data(Parser *parser)
         }
 
         if (word_is(parser, "EXEC")) {
-            if (!parse_exec_block(parser, 1)) {
+            if (!parse_exec_block(parser, 0)) {
                 return 0;
             }
             accept_type(parser, TOK_PERIOD);
@@ -1936,6 +2359,9 @@ static int parse_data(Parser *parser)
                     return 0;
                 }
                 entries[depth - 1].has_children = 1;
+            }
+            if (!add_data_symbol(parser, &entry, entries, depth, section)) {
+                return 0;
             }
             if (depth == (int)(sizeof(entries) / sizeof(entries[0]))) {
                 report(parser, "hierarquia de dados excede o limite suportado");
@@ -1988,6 +2414,16 @@ static int parse_procedure(Parser *parser)
             return 0;
         }
         if (is_section_header(parser)) {
+            char name[SEMANTIC_NAME_SIZE];
+            int line = parser->current.line;
+            int column = parser->current.column;
+            copy_name(name, parser->current.lexeme);
+            if (!add_named_reference(parser, &parser->procedure_labels,
+                                     &parser->procedure_label_count,
+                                     &parser->procedure_label_capacity,
+                                     name, line, column)) {
+                return 0;
+            }
             advance(parser);
             advance(parser);
             if (!expect_type(parser, TOK_PERIOD, "\".\"")) {
@@ -1996,6 +2432,16 @@ static int parse_procedure(Parser *parser)
             continue;
         }
         if (is_paragraph_header(parser)) {
+            char name[SEMANTIC_NAME_SIZE];
+            int line = parser->current.line;
+            int column = parser->current.column;
+            copy_name(name, parser->current.lexeme);
+            if (!add_named_reference(parser, &parser->procedure_labels,
+                                     &parser->procedure_label_count,
+                                     &parser->procedure_label_capacity,
+                                     name, line, column)) {
+                return 0;
+            }
             advance(parser);
             if (!expect_type(parser, TOK_PERIOD, "\".\"")) {
                 return 0;
@@ -2012,6 +2458,69 @@ static int parse_procedure(Parser *parser)
     return 1;
 }
 
+static int file_has_select_and_fd(Parser *parser, const char *name)
+{
+    FileSymbol *file = find_file_symbol(parser, name, 0);
+    return file != NULL && file->selected && file->has_fd;
+}
+
+static void check_semantics(Parser *parser)
+{
+    for (size_t i = 0; i < parser->data_symbol_count; i++) {
+        const DataSymbol *symbol = &parser->data_symbols[i];
+        for (size_t j = 0; j < i; j++) {
+            const DataSymbol *previous = &parser->data_symbols[j];
+            if (semantic_names_equal(symbol->name, previous->name) &&
+                semantic_names_equal(symbol->parent_path,
+                                     previous->parent_path)) {
+                report_semantic(parser, symbol->line, symbol->column,
+                                "identificador '%s' duplicado no mesmo escopo",
+                                symbol->name);
+                break;
+            }
+        }
+    }
+
+    for (size_t i = 0; i < parser->procedure_target_count; i++) {
+        const NamedReference *target = &parser->procedure_targets[i];
+        int found = 0;
+        for (size_t j = 0; j < parser->procedure_label_count; j++) {
+            if (semantic_names_equal(target->name,
+                                     parser->procedure_labels[j].name)) {
+                found = 1;
+                break;
+            }
+        }
+        if (!found) {
+            report_semantic(parser, target->line, target->column,
+                            "paragrafo ou secao '%s' nao declarado",
+                            target->name);
+        }
+    }
+
+    for (size_t i = 0; i < parser->file_use_count; i++) {
+        const FileUse *use = &parser->file_uses[i];
+        int declared = file_has_select_and_fd(parser, use->name);
+        if (!declared && use->is_write) {
+            for (size_t j = 0; j < parser->data_symbol_count; j++) {
+                const DataSymbol *record = &parser->data_symbols[j];
+                if (record->section == 1 && record->level == 1 &&
+                    semantic_names_equal(record->name, use->name) &&
+                    record->fd_owner[0] != '\0' &&
+                    file_has_select_and_fd(parser, record->fd_owner)) {
+                    declared = 1;
+                    break;
+                }
+            }
+        }
+        if (!declared) {
+            report_semantic(parser, use->line, use->column,
+                            "arquivo '%s' exige declaracao SELECT em FILE-CONTROL e descritor FD",
+                            use->name);
+        }
+    }
+}
+
 int parser_parse(FILE *source, FILE *diagnostics)
 {
     Parser parser;
@@ -2021,6 +2530,22 @@ int parser_parse(FILE *source, FILE *diagnostics)
     parser.diagnostics = diagnostics;
     parser.errors = 0;
     parser.decimal_point_is_comma = 0;
+    parser.data_symbols = NULL;
+    parser.data_symbol_count = 0;
+    parser.data_symbol_capacity = 0;
+    parser.file_symbols = NULL;
+    parser.file_symbol_count = 0;
+    parser.file_symbol_capacity = 0;
+    parser.file_uses = NULL;
+    parser.file_use_count = 0;
+    parser.file_use_capacity = 0;
+    parser.procedure_targets = NULL;
+    parser.procedure_target_count = 0;
+    parser.procedure_target_capacity = 0;
+    parser.procedure_labels = NULL;
+    parser.procedure_label_count = 0;
+    parser.procedure_label_capacity = 0;
+    parser.current_fd_name[0] = '\0';
 
     if (!parse_identification(&parser)) {
         goto done;
@@ -2054,9 +2579,17 @@ int parser_parse(FILE *source, FILE *diagnostics)
     if (!is_type(&parser, TOK_EOF)) {
         report(&parser, "conteudo inesperado apos o fim do programa");
     }
+    if (is_type(&parser, TOK_EOF)) {
+        check_semantics(&parser);
+    }
 
 done:
     token_free(&parser.current);
     token_free(&parser.next);
+    free(parser.data_symbols);
+    free(parser.file_symbols);
+    free(parser.file_uses);
+    free(parser.procedure_targets);
+    free(parser.procedure_labels);
     return parser.errors == 0;
 }

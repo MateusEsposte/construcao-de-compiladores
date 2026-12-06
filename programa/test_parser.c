@@ -192,6 +192,49 @@ int main(void)
         "               AT END CONTINUE\n"
         "               NOT AT END DISPLAY \"FOUND\"\n"
         "           END-READ.\n",
+        0);
+
+    failures += parse_source(
+        "       IDENTIFICATION DIVISION.\n"
+        "       PROGRAM-ID. READ-ELSE-TEST.\n"
+        "       ENVIRONMENT DIVISION.\n"
+        "       INPUT-OUTPUT SECTION.\n"
+        "       FILE-CONTROL.\n"
+        "           SELECT INPUT-FILE ASSIGN TO \"INPUT.DAT\".\n"
+        "       DATA DIVISION.\n"
+        "       FILE SECTION.\n"
+        "       FD INPUT-FILE.\n"
+        "       01 INPUT-RECORD PIC X(10).\n"
+        "       WORKING-STORAGE SECTION.\n"
+        "       01 RECORD-AREA PIC X(10).\n"
+        "       PROCEDURE DIVISION.\n"
+        "           IF STATUS-FLAG = 0\n"
+        "               READ INPUT-FILE INTO RECORD-AREA\n"
+        "           ELSE\n"
+        "               IF STATUS-FLAG = 35\n"
+        "                   IF STATUS-FLAG = 0\n"
+        "                       CONTINUE\n"
+        "                   ELSE\n"
+        "                       CONTINUE\n"
+        "               ELSE\n"
+        "                   CONTINUE.\n",
+        1);
+
+    failures += parse_source(
+        "       IDENTIFICATION DIVISION.\n"
+        "       PROGRAM-ID. READ-KEY-TEST.\n"
+        "       ENVIRONMENT DIVISION.\n"
+        "       INPUT-OUTPUT SECTION.\n"
+        "       FILE-CONTROL.\n"
+        "           SELECT INPUT-FILE ASSIGN TO \"INPUT.DAT\".\n"
+        "       DATA DIVISION.\n"
+        "       FILE SECTION.\n"
+        "       FD INPUT-FILE.\n"
+        "       01 INPUT-RECORD PIC X(10).\n"
+        "       PROCEDURE DIVISION.\n"
+        "           READ INPUT-FILE RECORD KEY RECORD-KEY\n"
+        "               INVALID KEY DISPLAY \"NOT FOUND\"\n"
+        "               NOT INVALID KEY DISPLAY \"FOUND\".\n",
         1);
 
     failures += parse_source(
@@ -386,7 +429,20 @@ int main(void)
     failures += parse_source(
         "       IDENTIFICATION DIVISION.\n"
         "       PROGRAM-ID. PROCEDURE-FEATURES.\n"
+        "       ENVIRONMENT DIVISION.\n"
+        "       INPUT-OUTPUT SECTION.\n"
+        "       FILE-CONTROL.\n"
+        "           SELECT INPUT-A ASSIGN TO \"INPUT-A.DAT\".\n"
+        "           SELECT INPUT-B ASSIGN TO \"INPUT-B.DAT\".\n"
+        "           SELECT OUTPUT-A ASSIGN TO \"OUTPUT-A.DAT\".\n"
         "       DATA DIVISION.\n"
+        "       FILE SECTION.\n"
+        "       FD INPUT-A.\n"
+        "       01 INPUT-A-RECORD PIC X(10).\n"
+        "       FD INPUT-B.\n"
+        "       01 INPUT-B-RECORD PIC X(10).\n"
+        "       FD OUTPUT-A.\n"
+        "       01 RECORD-A PIC X(10).\n"
         "       WORKING-STORAGE SECTION.\n"
         "       01 INDEX-VALUE PIC 9.\n"
         "       01 VALUE-A PIC 9(3).\n"
@@ -447,6 +503,7 @@ int main(void)
         "       DATA DIVISION.\n"
         "       WORKING-STORAGE SECTION.\n"
         "       EXEC SQL INCLUDE SQLCA END-EXEC.\n"
+        "       EXEC CICS DFLD RECEIVE END-EXEC.\n"
         "       01 FIELD-A PIC X.\n"
         "       PROCEDURE DIVISION.\n"
         "           EXEC CICS RETURN END-EXEC.\n"
@@ -460,6 +517,103 @@ int main(void)
         "           UNSTRING SOURCE-VALUE DELIMITED BY '-'\n"
         "               INTO TARGET-A, END-UNSTRING.\n",
         0);
+
+    failures += parse_source(
+        "       IDENTIFICATION DIVISION.\n"
+        "       PROGRAM-ID. MOVE-TYPE-TEST.\n"
+        "       DATA DIVISION.\n"
+        "       WORKING-STORAGE SECTION.\n"
+        "       01 SOURCE-A PIC A.\n"
+        "       01 TARGET-N PIC 9.\n"
+        "       PROCEDURE DIVISION.\n"
+        "           MOVE SOURCE-A TO TARGET-N.\n",
+        0);
+
+    failures += parse_source(
+        "       IDENTIFICATION DIVISION.\n"
+        "       PROGRAM-ID. MOVE-QUALIFIED-TEST.\n"
+        "       DATA DIVISION.\n"
+        "       WORKING-STORAGE SECTION.\n"
+        "       01 GROUP-A.\n"
+        "          05 ITEM PIC A.\n"
+        "       01 GROUP-B.\n"
+        "          05 ITEM PIC X.\n"
+        "       PROCEDURE DIVISION.\n"
+        "           MOVE ITEM OF GROUP-B TO ITEM OF GROUP-A.\n",
+        1);
+
+    failures += parse_source(
+        "       IDENTIFICATION DIVISION.\n"
+        "       PROGRAM-ID. DUPLICATE-TEST.\n"
+        "       DATA DIVISION.\n"
+        "       WORKING-STORAGE SECTION.\n"
+        "       01 FIELD-A PIC 9.\n"
+        "       01 FIELD-A PIC X.\n"
+        "       PROCEDURE DIVISION.\n"
+        "           STOP RUN.\n",
+        0);
+
+    failures += parse_source(
+        "       IDENTIFICATION DIVISION.\n"
+        "       PROGRAM-ID. DUPLICATE-QUALIFIED-TEST.\n"
+        "       DATA DIVISION.\n"
+        "       WORKING-STORAGE SECTION.\n"
+        "       01 GROUP-A.\n"
+        "          05 FIELD-A PIC A.\n"
+        "       01 GROUP-B.\n"
+        "          05 FIELD-A PIC 9.\n"
+        "       PROCEDURE DIVISION.\n"
+        "           MOVE FIELD-A OF GROUP-A TO FIELD-A OF GROUP-B.\n",
+        0);
+
+    failures += parse_source(
+        "       IDENTIFICATION DIVISION.\n"
+        "       PROGRAM-ID. MISSING-PARAGRAPH-TEST.\n"
+        "       PROCEDURE DIVISION.\n"
+        "           PERFORM NOT-DECLARED.\n"
+        "           GO TO ALSO-MISSING.\n",
+        0);
+
+    failures += parse_source(
+        "       IDENTIFICATION DIVISION.\n"
+        "       PROGRAM-ID. FILE-SELECT-ONLY-TEST.\n"
+        "       ENVIRONMENT DIVISION.\n"
+        "       INPUT-OUTPUT SECTION.\n"
+        "       FILE-CONTROL.\n"
+        "           SELECT INPUT-FILE ASSIGN TO \"INPUT.DAT\".\n"
+        "       PROCEDURE DIVISION.\n"
+        "           OPEN INPUT INPUT-FILE.\n",
+        0);
+
+    failures += parse_source(
+        "       IDENTIFICATION DIVISION.\n"
+        "       PROGRAM-ID. FILE-FD-ONLY-TEST.\n"
+        "       DATA DIVISION.\n"
+        "       FILE SECTION.\n"
+        "       FD INPUT-FILE.\n"
+        "       01 INPUT-RECORD PIC X(10).\n"
+        "       PROCEDURE DIVISION.\n"
+        "           READ INPUT-FILE.\n",
+        0);
+
+    failures += parse_source(
+        "       IDENTIFICATION DIVISION.\n"
+        "       PROGRAM-ID. FILE-IO-TEST.\n"
+        "       ENVIRONMENT DIVISION.\n"
+        "       INPUT-OUTPUT SECTION.\n"
+        "       FILE-CONTROL.\n"
+        "           SELECT DATA-FILE ASSIGN TO \"DATA.DAT\".\n"
+        "       DATA DIVISION.\n"
+        "       FILE SECTION.\n"
+        "       FD DATA-FILE.\n"
+        "       01 DATA-RECORD PIC X(10).\n"
+        "       PROCEDURE DIVISION.\n"
+        "           OPEN INPUT DATA-FILE.\n"
+        "           READ DATA-FILE INTO DATA-RECORD.\n"
+        "           WRITE DATA-RECORD.\n"
+        "           CLOSE DATA-FILE.\n"
+        "           STOP RUN.\n",
+        1);
 
     if (failures != 0) {
         fprintf(stderr, "%d teste(s) do parser falharam.\n", failures);

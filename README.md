@@ -1,5 +1,5 @@
 
-# Analisadores Léxico e Sintático COBOL
+# Analisadores Léxico, Sintático e Semântico COBOL
 
 Projeto desenvolvido para a disciplina de Construção de Compiladores, com o
 objetivo de implementar analisadores léxico e sintático em C para código-fonte
@@ -22,7 +22,8 @@ O programa identifica e classifica elementos léxicos do código, como palavras-
 O scanner lê arquivos no formato fixo COBOL: ignora as colunas 1–6, usa a
 coluna 7 como indicador e analisa o texto das colunas 8–72. Linhas de
 comentário com `*` ou `/` e linhas de depuração com `D` são ignoradas. O
-indicador `-` é reconhecido na continuação de literais.
+indicador `-` é reconhecido na continuação de literais. Comentários em linha
+iniciados por `*>` também são ignorados fora de literais.
 
 As categorias e regras básicas seguem a especificação do COBOL fornecida para o projeto: palavras reservadas, identificadores de até 30 caracteres,
 literais numéricos com sinal e decimal, literais alfanuméricos e pontuação.
@@ -39,24 +40,48 @@ letras, dígitos e hífen. Sublinhado no início ou no fim continua inválido.
 
 O parser implementa análise sintática descendente para a estrutura das
 divisões e seções e para as declarações e instruções usadas pelo corpus de
-exemplos: dados, expressões, operações aritméticas, entrada/saída, condições,
-laços, busca e manipulação de arquivos e strings. O programa não constrói uma
-AST nem faz análise semântica.
+exemplos: dados e telas, expressões, operações aritméticas, entrada/saída,
+condições, laços, busca, ordenação e manipulação de arquivos e strings.
+Blocos `EXEC ... END-EXEC` são tratados como opacos: o parser valida seus
+delimitadores, mas não analisa a sintaxe interna de SQL/CICS. Sem construir uma
+AST, a análise semântica coleta declarações e referências durante o parse e
+verifica incompatibilidade entre origem PIC A e destino PIC 9 em MOVE,
+identificadores duplicados no mesmo escopo, destinos PERFORM/GO TO não
+declarados e operações de arquivo sem SELECT e FD correspondentes.
+
+O compilador também pode traduzir diretamente para C, sem código
+intermediário. COPYbooks `.cpy` são expandidos antes das análises e procurados
+na mesma pasta do fonte COBOL e nos diretórios informados com `-I`. O gerador
+traduz o subconjunto implementado e emite erro explícito para instruções ainda
+não suportadas; blocos `EXEC` externos são omitidos com aviso, pois não há
+tradutor SQL/CICS.
+Entre as formas suportadas estão condições de classe `IS [NOT] NUMERIC` e
+condições relacionais em `WHEN`, operações aritméticas com `GIVING`, grupos de
+dados em `ACCEPT`/`MOVE`/`DISPLAY` e `DIVIDE ... REMAINDER`. A chamada
+`CALL 'PROGDATA' USING COD001A-REGISTRO` é fornecida pelo runtime C para
+popular a data/hora do sistema; outras chamadas externas ainda geram erro.
 
 ## Compilar e executar
 
 No PowerShell, dentro desta pasta:
 
 ```powershell
-gcc -std=c11 -Wall -Wextra -Wpedantic -Werror main.c parser.c lexer.c token.c -o compilador.exe
-.\compilador.exe .\teste.cob
+gcc -std=c11 -Wall -Wextra -Wpedantic -Werror main.c compiler.c codegen.c parser.c lexer.c token.c -o compilador.exe
+.\compilador.exe .\teste.cob -I .\copybooks -o .\teste_gerado.c
 .\compilador.exe --tokens .\teste.cob
+gcc -std=c11 -Wall -Wextra -Wpedantic -Werror .\teste_gerado.c -o .\teste.exe
+.\teste.exe
 ```
 
-Se o caminho não for informado, o programa tenta abrir `teste.cob` no
-diretório atual. O programa informa erros sintáticos e léxicos com a posição
-no arquivo e retorna código `1` quando encontra erros. A opção `--tokens`
-mantém a saída detalhada do analisador léxico.
+Se o caminho do fonte não for informado, o programa tenta abrir `teste.cob` no
+diretório atual. Sem `-o`, o C gerado usa o mesmo caminho do fonte com extensão
+`.c`. O programa informa erros léxicos, sintáticos, semânticos e de geração
+com a posição no arquivo, retorna código `1` quando encontra erros e não
+publica saída C parcial. A opção `--tokens` mantém a saída detalhada do
+analisador léxico.
+Informe uma opção `-I diretorio` para cada pasta adicional de copybooks.
+Depois de gerar o C, compile-o com GCC e execute o binário no diretório de
+trabalho que contém os arquivos de dados usados pelo programa.
 
 ## Testes
 
@@ -65,13 +90,18 @@ gcc -std=c11 -Wall -Wextra -Wpedantic -Werror test_lexer.c lexer.c token.c -o te
 .\test_lexer.exe
 gcc -std=c11 -Wall -Wextra -Wpedantic -Werror test_parser.c parser.c lexer.c token.c -o test_parser.exe
 .\test_parser.exe
+gcc -std=c11 -Wall -Wextra -Wpedantic -Werror test_codegen.c codegen.c lexer.c token.c -o test_codegen.exe
+.\test_codegen.exe
+gcc -std=c11 -Wall -Wextra -Wpedantic -Werror test_compiler.c compiler.c codegen.c parser.c lexer.c token.c -o test_compiler.exe
+.\test_compiler.exe
 ```
 
 A bateria cobre palavras-chave e identificadores, operadores, números com
 sinal, literais com aspas duplicadas, pontuação, comentários, limites de
 identificadores, números longos e identificadores COBOL que começam por
-dígitos. Os testes do parser verificam programas válidos e rejeitam entradas
-com erros sintáticos.
+dígitos. Os testes do parser também verificam compatibilidade de MOVE,
+unicidade/qualificação de nomes, destinos PERFORM/GO TO e a associação entre
+FILE-CONTROL, FD e operações de arquivo.
 
 ## Demonstração de erros léxicos
 
@@ -108,5 +138,7 @@ Todos terminaram com código de saída `0` e nenhum `TOK_ERROR`:
 
 Os sete fontes COBOL originais também foram usados para validar a análise
 sintática. O parser reconhece os comandos e construções presentes nesses
-exemplos, mas não cobre toda a linguagem COBOL nem valida a semântica dos
-programas.
+exemplos e aplica as verificações semânticas descritas acima, mas não cobre
+toda a linguagem COBOL. A cobertura do gerador C é menor: construções ainda
+não implementadas causam erro de geração em vez de produzirem uma tradução
+incompleta.
