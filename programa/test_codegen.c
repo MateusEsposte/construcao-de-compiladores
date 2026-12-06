@@ -157,7 +157,7 @@ int main(void)
         "           END-READ.\n"
         "           CLOSE IN-FILE OUT-FILE.\n"
         "           STOP RUN.\n",
-        1, "cobol_open(\"OUT-FILE\", \"out.dat\", \"a\");");
+        1, "cobol_open_status(\"OUT-FILE\", \"out.dat\", \"a\", \"\");");
     failures += run_case(
         "       IDENTIFICATION DIVISION.\n"
         "       PROGRAM-ID. NUMERIC-CONDITION-TEST.\n"
@@ -205,6 +205,85 @@ int main(void)
         "               GIVING QUOTIENT REMAINDER REMAINDER-VALUE.\n"
         "           STOP RUN.\n",
         1, "cobol_set_number(\"REMAINDER-VALUE\"");
+    failures += run_case(
+        "       IDENTIFICATION DIVISION.\n"
+        "       PROGRAM-ID. EVALUATE-RELATION-TEST.\n"
+        "       PROCEDURE DIVISION.\n"
+        "           EVALUATE DAY-VALUE\n"
+        "               WHEN GREATER 31 DISPLAY \"invalid\"\n"
+        "               WHEN IS NOT NUMERIC DISPLAY \"not numeric\"\n"
+        "               WHEN OTHER DISPLAY \"valid\"\n"
+        "           END-EVALUATE.\n"
+        "           STOP RUN.\n",
+        1, "cobol_number(cobol_get(\"DAY-VALUE\")) > cobol_number(\"31\")");
+    failures += run_case(
+        "       IDENTIFICATION DIVISION.\n"
+        "       PROGRAM-ID. PROGDATA-CALL-TEST.\n"
+        "       PROCEDURE DIVISION.\n"
+        "           CALL 'PROGDATA' USING COD001A-REGISTRO.\n"
+        "           STOP RUN.\n",
+        1, "cobol_call_progdata(\"COD001A-REGISTRO\")");
+    failures += run_case(
+        "       IDENTIFICATION DIVISION.\n"
+        "       PROGRAM-ID. GROUP-ACCEPT-TEST.\n"
+        "       DATA DIVISION.\n"
+        "       WORKING-STORAGE SECTION.\n"
+        "       01 INPUT-DATE.\n"
+        "          05 DAY-VALUE PIC 9(02).\n"
+        "          05 FILLER PIC X.\n"
+        "          05 MONTH-VALUE PIC 9(02).\n"
+        "       PROCEDURE DIVISION.\n"
+        "           ACCEPT INPUT-DATE.\n"
+        "           DISPLAY DAY-VALUE.\n"
+        "           STOP RUN.\n",
+        1, "cobol_record_unpack(\"INPUT-DATE\", \"MONTH-VALUE\", 3, 2);");
+    failures += run_case(
+        "       IDENTIFICATION DIVISION.\n"
+        "       PROGRAM-ID. GROUP-MOVE-TEST.\n"
+        "       DATA DIVISION.\n"
+        "       WORKING-STORAGE SECTION.\n"
+        "       01 DATE-GROUP.\n"
+        "          05 DATE-DAY PIC 9(02).\n"
+        "          05 FILLER PIC X VALUE '/'.\n"
+        "          05 DATE-MONTH PIC 9(02).\n"
+        "       01 DATE-TEXT PIC X(5).\n"
+        "       PROCEDURE DIVISION.\n"
+        "           MOVE DATE-DAY TO DATE-DAY.\n"
+        "           MOVE DATE-GROUP TO DATE-TEXT.\n"
+        "           STOP RUN.\n",
+        1, "cobol_record_pack_value(\"DATE-GROUP\", \"/\", 2, 1);");
+    failures += run_case(
+        "       IDENTIFICATION DIVISION.\n"
+        "       PROGRAM-ID. LENGTH-OF-TEST.\n"
+        "       DATA DIVISION.\n"
+        "       WORKING-STORAGE SECTION.\n"
+        "       01 INPUT-FIELD PIC X(40).\n"
+        "       01 FIELD-LENGTH PIC 9(02).\n"
+        "       PROCEDURE DIVISION.\n"
+        "           MOVE LENGTH OF INPUT-FIELD TO FIELD-LENGTH.\n"
+        "           COMPUTE FIELD-LENGTH = LENGTH OF INPUT-FIELD.\n"
+        "           STOP RUN.\n",
+        1, "cobol_set_number(\"FIELD-LENGTH\", 40);");
+    failures += run_case(
+        "       IDENTIFICATION DIVISION.\n"
+        "       PROGRAM-ID. REFERENCE-MODIFICATION-TEST.\n"
+        "       DATA DIVISION.\n"
+        "       WORKING-STORAGE SECTION.\n"
+        "       01 SOURCE-FIELD PIC X(10).\n"
+        "       01 TARGET-FIELD PIC X(10).\n"
+        "       PROCEDURE DIVISION.\n"
+        "           MOVE SOURCE-FIELD(2:1) TO TARGET-FIELD(3:1).\n"
+        "           STOP RUN.\n",
+        1, "cobol_set(cobol_refmod(\"TARGET-FIELD\",cobol_number(\"3\"),"
+           "cobol_number(\"1\")), cobol_get(cobol_refmod(\"SOURCE-FIELD\","
+           "cobol_number(\"2\"),cobol_number(\"1\"))));");
+    failures += run_case(
+        "       IDENTIFICATION DIVISION.\n"
+        "       PROGRAM-ID. UNKNOWN-CALL-TEST.\n"
+        "       PROCEDURE DIVISION.\n"
+        "           CALL 'UNAVAILABLE-SUBPROGRAM'.\n"
+        "           STOP RUN.\n",
+        0, NULL);
     failures += run_case(
         "       IDENTIFICATION DIVISION.\n"
         "       PROGRAM-ID. TEST.\n"

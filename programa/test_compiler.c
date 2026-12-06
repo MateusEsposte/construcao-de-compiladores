@@ -23,7 +23,9 @@ static int write_file(const char *path, const char *content)
     return success;
 }
 
-static int compile_case(const char *copybook, int should_succeed,
+static int compile_case(const char *copybook, const char *source_path,
+                        const char *const *include_paths,
+                        size_t include_path_count, int should_succeed,
                         const char *expected_c)
 {
     static const char source_text[] =
@@ -62,12 +64,13 @@ static int compile_case(const char *copybook, int should_succeed,
         remove(COPYBOOK_FILE);
     }
     int result = success
-        ? compiler_compile(source, SOURCE_FILE, generated, diagnostics)
+        ? compiler_compile(source, source_path, include_paths,
+                           include_path_count, generated, diagnostics)
         : 0;
     int passed = success && (result == should_succeed);
 
     if (passed && expected_c != NULL) {
-        char output[8192];
+        char output[65536];
         size_t length;
         if (fflush(generated) != 0 || fseek(generated, 0, SEEK_SET) != 0) {
             passed = 0;
@@ -108,14 +111,19 @@ int main(void)
     }
 
     int failures = 0;
+    const char *include_paths[] = {"."};
     failures += !compile_case(
         "       77 COPIED-VALUE PIC 9 VALUE 1.\n",
-        1, "cobol_set(\"COPIED-VALUE\", \"1\");");
+        SOURCE_FILE, NULL, 0, 1,
+        "cobol_set(\"COPIED-VALUE\", \"1\");");
     failures += !compile_case(
-        NULL,
-        0, NULL);
+        "       77 COPIED-VALUE PIC 9 VALUE 1.\n",
+        "missing_source_directory\\source.cbl", include_paths, 1, 1,
+        "cobol_set(\"COPIED-VALUE\", \"1\");");
     failures += !compile_case(
-        "       COPY CBL_TEST_COMPILER_COPY.\n",
+        NULL, SOURCE_FILE, NULL, 0, 0, NULL);
+    failures += !compile_case(
+        "       COPY CBL_TEST_COMPILER_COPY.\n", SOURCE_FILE, NULL, 0,
         0, NULL);
     return failures == 0 ? 0 : 1;
 }

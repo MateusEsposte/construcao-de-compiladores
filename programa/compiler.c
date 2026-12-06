@@ -15,6 +15,8 @@ typedef struct {
     char paths[COPY_DEPTH_LIMIT][COPY_PATH_SIZE];
     int depth;
     const char *source_directory;
+    const char *const *include_paths;
+    size_t include_path_count;
     FILE *diagnostics;
 } CopyContext;
 
@@ -91,6 +93,47 @@ static int find_copy_name(const char *line, char name[COPY_PATH_SIZE])
             cursor[0] == '*' && cursor[1] == '>');
 }
 
+static int copybook_path(const char *directory, const char *name,
+                         char path[COPY_PATH_SIZE])
+{
+    const char *base = directory != NULL && directory[0] != '\0'
+        ? directory : ".";
+    size_t length = strlen(base);
+    char separator = '\\';
+#ifndef _WIN32
+    separator = '/';
+#endif
+    int has_separator = length > 0 &&
+        (base[length - 1] == '\\' || base[length - 1] == '/');
+    int written = snprintf(path, COPY_PATH_SIZE, "%s%s%s.cpy", base,
+                           has_separator ? "" :
+                               (separator == '\\' ? "\\" : "/"),
+                           name);
+    return written >= 0 && written < COPY_PATH_SIZE;
+}
+
+static FILE *open_copybook(const CopyContext *context, const char *name,
+                           char resolved_path[COPY_PATH_SIZE])
+{
+    if (!copybook_path(context->source_directory, name, resolved_path)) {
+        return NULL;
+    }
+    FILE *copybook = fopen(resolved_path, "r");
+    if (copybook != NULL) {
+        return copybook;
+    }
+    for (size_t i = 0; i < context->include_path_count; i++) {
+        if (!copybook_path(context->include_paths[i], name, resolved_path)) {
+            continue;
+        }
+        copybook = fopen(resolved_path, "r");
+        if (copybook != NULL) {
+            return copybook;
+        }
+    }
+    return NULL;
+}
+
 static int expand_copybooks(FILE *source, FILE *output, CopyContext *context)
 {
     char line[COPY_LINE_SIZE];
@@ -119,16 +162,11 @@ static int expand_copybooks(FILE *source, FILE *output, CopyContext *context)
             return 0;
         }
         char path[COPY_PATH_SIZE];
-        int written = snprintf(path, sizeof(path), "%s\\%s.cpy",
-                               context->source_directory, copy_name);
-        if (written < 0 || (size_t)written >= sizeof(path)) {
-            report_copy_error(context->diagnostics, 'E',
-                              "caminho do copybook '%s' e muito longo",
-                              copy_name);
-            return 0;
-        }
         for (int i = 0; i < context->depth; i++) {
-            if (names_equal(context->paths[i], path)) {
+            char nested_path[COPY_PATH_SIZE];
+            if (copybook_path(context->source_directory, copy_name,
+                              nested_path) &&
+                names_equal(context->paths[i], nested_path)) {
                 report_copy_error(context->diagnostics, 'E',
                                   "inclusao circular do copybook '%s'",
                                   copy_name);
@@ -136,12 +174,21 @@ static int expand_copybooks(FILE *source, FILE *output, CopyContext *context)
             }
         }
 
-        FILE *copybook = fopen(path, "r");
+        FILE *copybook = open_copybook(context, copy_name, path);
         if (copybook == NULL) {
             report_copy_error(context->diagnostics, 'E',
-                              "copybook '%s' nao encontrado em '%s'",
-                              copy_name, path);
+                              "copybook '%s' nao encontrado no diretorio do fonte ou nos caminhos -I",
+                              copy_name);
             return 0;
+        }
+        for (int i = 0; i < context->depth; i++) {
+            if (names_equal(context->paths[i], path)) {
+                fclose(copybook);
+                report_copy_error(context->diagnostics, 'E',
+                                  "inclusao circular do copybook '%s'",
+                                  copy_name);
+                return 0;
+            }
         }
         snprintf(context->paths[context->depth],
                  sizeof(context->paths[context->depth]), "%s", path);
@@ -196,8 +243,23 @@ static int copy_stream(FILE *source, FILE *destination)
 }
 
 int compiler_compile(FILE *source, const char *source_path,
+                     const char *const *include_paths,
+                     size_t include_path_count,
                      FILE *generated_c, FILE *diagnostics)
 {
+    if (include_path_count > 0 && include_paths == NULL) {
+        fprintf(diagnostics,
+                "Erro E de compilacao: lista de caminhos -I invalida\n");
+        return 0;
+    }
+    for (size_t i = 0; i < include_path_count; i++) {
+        if (include_paths[i] == NULL) {
+            fprintf(diagnostics,
+                    "Erro E de compilacao: diretorio -I invalido\n");
+            return 0;
+        }
+    }
+
     FILE *expanded = tmpfile();
     FILE *generated = tmpfile();
     if (expanded == NULL || generated == NULL) {
@@ -216,6 +278,8 @@ int compiler_compile(FILE *source, const char *source_path,
     CopyContext context;
     memset(&context, 0, sizeof(context));
     context.source_directory = source_directory;
+    context.include_paths = include_paths;
+    context.include_path_count = include_path_count;
     context.diagnostics = diagnostics;
 
     int success = expand_copybooks(source, expanded, &context);

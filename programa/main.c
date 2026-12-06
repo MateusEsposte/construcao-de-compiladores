@@ -37,6 +37,8 @@ int main(int argc, char *argv[])
     int tokens_only = argc > 1 && strcmp(argv[1], "--tokens") == 0;
     const char *filename = "teste.cob";
     const char *output_name = NULL;
+    const char *include_paths[32];
+    size_t include_path_count = 0;
     if (tokens_only) {
         if (argc > 3 || (argc == 3 && strcmp(argv[2], "-o") == 0)) {
             fprintf(stderr, "Uso: %s --tokens [arquivo.cob]\n", argv[0]);
@@ -51,14 +53,24 @@ int main(int argc, char *argv[])
             if (strcmp(argv[i], "-o") == 0) {
                 if (i + 1 >= argc || output_name != NULL) {
                     fprintf(stderr,
-                            "Uso: %s [arquivo.cob] [-o arquivo.c]\n",
+                            "Uso: %s [arquivo.cob] [-o arquivo.c] [-I diretorio]\n",
                             argv[0]);
                     return 2;
                 }
                 output_name = argv[++i];
+            } else if (strcmp(argv[i], "-I") == 0) {
+                if (i + 1 >= argc ||
+                    include_path_count ==
+                        sizeof(include_paths) / sizeof(include_paths[0])) {
+                    fprintf(stderr,
+                            "Uso: %s [arquivo.cob] [-o arquivo.c] [-I diretorio]\n",
+                            argv[0]);
+                    return 2;
+                }
+                include_paths[include_path_count++] = argv[++i];
             } else if (argv[i][0] == '-') {
                 fprintf(stderr,
-                        "Uso: %s [arquivo.cob] [-o arquivo.c]\n",
+                        "Uso: %s [arquivo.cob] [-o arquivo.c] [-I diretorio]\n",
                         argv[0]);
                 return 2;
             } else if (!source_seen) {
@@ -66,7 +78,7 @@ int main(int argc, char *argv[])
                 source_seen = 1;
             } else {
                 fprintf(stderr,
-                        "Uso: %s [arquivo.cob] [-o arquivo.c]\n",
+                        "Uso: %s [arquivo.cob] [-o arquivo.c] [-I diretorio]\n",
                         argv[0]);
                 return 2;
             }
@@ -108,7 +120,9 @@ int main(int argc, char *argv[])
             fclose(file);
             return 1;
         }
-        int compiled = compiler_compile(file, filename, generated, stderr);
+        int compiled = compiler_compile(file, filename, include_paths,
+                                        include_path_count, generated,
+                                        stderr);
         fclose(file);
         if (compiled && fseek(generated, 0, SEEK_SET) == 0) {
             FILE *output = fopen(output_name, "w");

@@ -51,11 +51,17 @@ declarados e operações de arquivo sem SELECT e FD correspondentes.
 
 O compilador também pode traduzir diretamente para C, sem código
 intermediário. COPYbooks `.cpy` são expandidos antes das análises e procurados
-na mesma pasta do fonte COBOL. O gerador traduz o subconjunto implementado e
-emite erro explícito para instruções ainda não suportadas; blocos `EXEC`
-externos são omitidos com aviso, pois não há tradutor SQL/CICS.
+na mesma pasta do fonte COBOL e nos diretórios informados com `-I`. O gerador
+traduz o subconjunto implementado e emite erro explícito para instruções ainda
+não suportadas; blocos `EXEC` externos são omitidos com aviso, pois não há
+tradutor SQL/CICS.
 Entre as formas suportadas estão condições de classe `IS [NOT] NUMERIC` e
-operações aritméticas com `GIVING`; `DIVIDE` também aceita `REMAINDER`.
+condições relacionais em `WHEN`, expressões `LENGTH OF`, operações aritméticas
+com `GIVING`, grupos de dados em `ACCEPT`/`MOVE`/`DISPLAY` e `DIVIDE ...
+REMAINDER`. O runtime respeita comparações alfanuméricas com preenchimento de
+espaços e não emite avisos para falhas de abertura tratadas por `FILE STATUS`.
+A chamada `CALL 'PROGDATA' USING COD001A-REGISTRO` é fornecida pelo runtime C para
+popular a data/hora do sistema; outras chamadas externas ainda geram erro.
 
 ## Compilar e executar
 
@@ -63,9 +69,10 @@ No PowerShell, dentro desta pasta:
 
 ```powershell
 gcc -std=c11 -Wall -Wextra -Wpedantic -Werror main.c compiler.c codegen.c parser.c lexer.c token.c -o compilador.exe
-.\compilador.exe .\teste.cob
-.\compilador.exe .\teste.cob -o .\teste_gerado.c
+.\compilador.exe .\teste.cob -I .\copybooks -o .\teste_gerado.c
 .\compilador.exe --tokens .\teste.cob
+gcc -std=c11 -Wall -Wextra -Wpedantic -Werror .\teste_gerado.c -o .\teste.exe
+.\teste.exe
 ```
 
 Se o caminho do fonte não for informado, o programa tenta abrir `teste.cob` no
@@ -74,6 +81,9 @@ diretório atual. Sem `-o`, o C gerado usa o mesmo caminho do fonte com extensã
 com a posição no arquivo, retorna código `1` quando encontra erros e não
 publica saída C parcial. A opção `--tokens` mantém a saída detalhada do
 analisador léxico.
+Informe uma opção `-I diretorio` para cada pasta adicional de copybooks.
+Depois de gerar o C, compile-o com GCC e execute o binário no diretório de
+trabalho que contém os arquivos de dados usados pelo programa.
 
 ## Testes
 
