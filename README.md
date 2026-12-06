@@ -54,6 +54,8 @@ intermediário. COPYbooks `.cpy` são expandidos antes das análises e procurado
 na mesma pasta do fonte COBOL. O gerador traduz o subconjunto implementado e
 emite erro explícito para instruções ainda não suportadas; blocos `EXEC`
 externos são omitidos com aviso, pois não há tradutor SQL/CICS.
+Entre as formas suportadas estão condições de classe `IS [NOT] NUMERIC` e
+operações aritméticas com `GIVING`; `DIVIDE` também aceita `REMAINDER`.
 
 ## Compilar e executar
 

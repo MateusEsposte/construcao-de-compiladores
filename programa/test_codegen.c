@@ -28,9 +28,13 @@ static int run_case(const char *source, int should_succeed,
     if (!failed) {
         int succeeded = codegen_generate(input, output, diagnostics);
         failed = succeeded != should_succeed;
+        if (failed) {
+            fprintf(stderr, "Expected generation result %d, received %d.\n",
+                    should_succeed, succeeded);
+        }
     }
     if (!failed && expected_output != NULL) {
-        char generated[8192];
+        char generated[65536];
         size_t length;
         if (fflush(output) != 0 || fseek(output, 0, SEEK_SET) != 0) {
             failed = 1;
@@ -39,6 +43,10 @@ static int run_case(const char *source, int should_succeed,
             generated[length] = '\0';
             failed = ferror(output) ||
                      strstr(generated, expected_output) == NULL;
+            if (failed) {
+                fprintf(stderr, "Generated output did not contain: %s\n",
+                        expected_output);
+            }
         }
     }
     if (failed) {
@@ -68,6 +76,135 @@ int main(void)
         "           STOP RUN.\n"
         "       END PROGRAM TEST.\n",
         1, "cobol_display(\"ok\");");
+    failures += run_case(
+        "       IDENTIFICATION DIVISION.\n"
+        "       PROGRAM-ID. EVALUATE-TEST.\n"
+        "       PROCEDURE DIVISION.\n"
+        "           EVALUATE 1\n"
+        "               WHEN 1 DISPLAY \"one\"\n"
+        "               WHEN OTHER DISPLAY \"other\"\n"
+        "           END-EVALUATE.\n"
+        "           STOP RUN.\n",
+        1, "cobol_display(\"one\");");
+    failures += run_case(
+        "       IDENTIFICATION DIVISION.\n"
+        "       PROGRAM-ID. SCOPE-TEST.\n"
+        "       PROCEDURE DIVISION.\n"
+        "           PERFORM UNTIL 1 = 1\n"
+        "               IF 1 = 1 DISPLAY \"one\"\n"
+        "               ELSE CONTINUE\n"
+        "           END-PERFORM.\n"
+        "           STOP RUN.\n",
+        1, "cobol_display(\"one\");");
+    failures += run_case(
+        "       IDENTIFICATION DIVISION.\n"
+        "       PROGRAM-ID. EXIT-TEST.\n"
+        "       PROCEDURE DIVISION.\n"
+        "           EXIT.\n"
+        "           DISPLAY \"after\".\n"
+        "           STOP RUN.\n",
+        1, "cobol_display(\"after\");");
+    failures += run_case(
+        "       IDENTIFICATION DIVISION.\n"
+        "       PROGRAM-ID. CONDITION-TEST.\n"
+        "       PROCEDURE DIVISION.\n"
+        "           IF (1 = 1) OR (0 = 1)\n"
+        "               DISPLAY \"true\"\n"
+        "           END-IF.\n"
+        "           STOP RUN.\n",
+        1, "if (((cobol_compare(\"1\",\"1\") == 0) || "
+           "(cobol_compare(\"0\",\"1\") == 0))) {");
+    failures += run_case(
+        "       IDENTIFICATION DIVISION.\n"
+        "       PROGRAM-ID. RECORD-TEST.\n"
+        "       ENVIRONMENT DIVISION.\n"
+        "       INPUT-OUTPUT SECTION.\n"
+        "       FILE-CONTROL.\n"
+        "           SELECT OUT-FILE ASSIGN TO \"out.dat\".\n"
+        "       DATA DIVISION.\n"
+        "       FILE SECTION.\n"
+        "       FD OUT-FILE.\n"
+        "       01 OUT-REC.\n"
+        "          05 OUT-NAME PIC X(3).\n"
+        "          05 OUT-PHONE PIC X(2).\n"
+        "       PROCEDURE DIVISION.\n"
+        "           OPEN OUTPUT OUT-FILE.\n"
+        "           MOVE \"ABC\" TO OUT-NAME.\n"
+        "           MOVE \"12\" TO OUT-PHONE.\n"
+        "           WRITE OUT-REC.\n"
+        "           CLOSE OUT-FILE.\n"
+        "           STOP RUN.\n",
+        1, "cobol_record_pack(\"OUT-REC\", \"OUT-NAME\", 0, 3);");
+    failures += run_case(
+        "       IDENTIFICATION DIVISION.\n"
+        "       PROGRAM-ID. OPEN-MODE-TEST.\n"
+        "       ENVIRONMENT DIVISION.\n"
+        "       INPUT-OUTPUT SECTION.\n"
+        "       FILE-CONTROL.\n"
+        "           SELECT IN-FILE ASSIGN TO \"in.dat\".\n"
+        "           SELECT OUT-FILE ASSIGN TO \"out.dat\".\n"
+        "       DATA DIVISION.\n"
+        "       FILE SECTION.\n"
+        "       FD IN-FILE.\n"
+        "       01 IN-REC PIC X.\n"
+        "       FD OUT-FILE.\n"
+        "       01 OUT-REC PIC X.\n"
+        "       PROCEDURE DIVISION.\n"
+        "           OPEN INPUT IN-FILE EXTEND OUT-FILE.\n"
+        "           READ IN-FILE INTO IN-REC\n"
+        "               AT END DISPLAY \"eof\"\n"
+        "               NOT AT END DISPLAY \"read\"\n"
+        "           END-READ.\n"
+        "           CLOSE IN-FILE OUT-FILE.\n"
+        "           STOP RUN.\n",
+        1, "cobol_open(\"OUT-FILE\", \"out.dat\", \"a\");");
+    failures += run_case(
+        "       IDENTIFICATION DIVISION.\n"
+        "       PROGRAM-ID. NUMERIC-CONDITION-TEST.\n"
+        "       PROCEDURE DIVISION.\n"
+        "           IF COUNT > (LIMIT - 1)\n"
+        "               DISPLAY \"above\"\n"
+        "           END-IF.\n"
+        "           STOP RUN.\n",
+        1, "cobol_number(cobol_get(\"COUNT\")) >");
+    failures += run_case(
+        "       IDENTIFICATION DIVISION.\n"
+        "       PROGRAM-ID. FUNCTION-TEST.\n"
+        "       PROCEDURE DIVISION.\n"
+        "           COMPUTE REMAINDER-VALUE = FUNCTION MOD(8, 3).\n"
+        "           COMPUTE ORDINAL-VALUE = FUNCTION ORD(\"A\").\n"
+        "           COMPUTE INTEGER-VALUE = FUNCTION INTEGER(2.8).\n"
+        "           COMPUTE RANDOM-VALUE = FUNCTION RANDOM.\n"
+        "           DISPLAY FUNCTION REVERSE(\"AB\").\n"
+        "           STOP RUN.\n",
+        1, "cobol_mod(cobol_number(\"8\"), cobol_number(\"3\"))");
+    failures += run_case(
+        "       IDENTIFICATION DIVISION.\n"
+        "       PROGRAM-ID. CLASS-TEST.\n"
+        "       PROCEDURE DIVISION.\n"
+        "           IF INPUT-VALUE IS NUMERIC\n"
+        "               DISPLAY \"numeric\"\n"
+        "           ELSE\n"
+        "               DISPLAY \"not numeric\"\n"
+        "           END-IF.\n"
+        "           STOP RUN.\n",
+        1, "cobol_is_numeric(cobol_get(\"INPUT-VALUE\"))");
+    failures += run_case(
+        "       IDENTIFICATION DIVISION.\n"
+        "       PROGRAM-ID. DIVIDE-TEST.\n"
+        "       PROCEDURE DIVISION.\n"
+        "           DIVIDE DIVISOR INTO NUMERATOR\n"
+        "               GIVING QUOTIENT REMAINDER REMAINDER-VALUE.\n"
+        "           STOP RUN.\n",
+        1, "cobol_set_number(\"QUOTIENT\"");
+    failures += run_case(
+        "       IDENTIFICATION DIVISION.\n"
+        "       PROGRAM-ID. DIVIDE-TEST.\n"
+        "       PROCEDURE DIVISION.\n"
+        "           DIVIDE DIVISOR INTO NUMERATOR\n"
+        "               GIVING QUOTIENT REMAINDER REMAINDER-VALUE.\n"
+        "           STOP RUN.\n",
+        1, "cobol_set_number(\"REMAINDER-VALUE\"");
     failures += run_case(
         "       IDENTIFICATION DIVISION.\n"
         "       PROGRAM-ID. TEST.\n"
