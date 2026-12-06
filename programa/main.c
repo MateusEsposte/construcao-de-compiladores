@@ -55,7 +55,7 @@ int main(int argc, char *argv[])
     fclose(file);
 
     if (!tokens_only && result == 0) {
-        puts("Analise sintatica concluida sem erros.");
+        puts("Analises lexica, sintatica e semantica concluidas sem erros.");
     }
     return result;
 }

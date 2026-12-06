@@ -1,5 +1,5 @@
 
-# Analisadores Léxico e Sintático COBOL
+# Analisadores Léxico, Sintático e Semântico COBOL
 
 Projeto desenvolvido para a disciplina de Construção de Compiladores, com o
 objetivo de implementar analisadores léxico e sintático em C para código-fonte
@@ -22,7 +22,8 @@ O programa identifica e classifica elementos léxicos do código, como palavras-
 O scanner lê arquivos no formato fixo COBOL: ignora as colunas 1–6, usa a
 coluna 7 como indicador e analisa o texto das colunas 8–72. Linhas de
 comentário com `*` ou `/` e linhas de depuração com `D` são ignoradas. O
-indicador `-` é reconhecido na continuação de literais.
+indicador `-` é reconhecido na continuação de literais. Comentários em linha
+iniciados por `*>` também são ignorados fora de literais.
 
 As categorias e regras básicas seguem a especificação do COBOL fornecida para o projeto: palavras reservadas, identificadores de até 30 caracteres,
 literais numéricos com sinal e decimal, literais alfanuméricos e pontuação.
@@ -39,9 +40,14 @@ letras, dígitos e hífen. Sublinhado no início ou no fim continua inválido.
 
 O parser implementa análise sintática descendente para a estrutura das
 divisões e seções e para as declarações e instruções usadas pelo corpus de
-exemplos: dados, expressões, operações aritméticas, entrada/saída, condições,
-laços, busca e manipulação de arquivos e strings. O programa não constrói uma
-AST nem faz análise semântica.
+exemplos: dados e telas, expressões, operações aritméticas, entrada/saída,
+condições, laços, busca, ordenação e manipulação de arquivos e strings.
+Blocos `EXEC ... END-EXEC` são tratados como opacos: o parser valida seus
+delimitadores, mas não analisa a sintaxe interna de SQL/CICS. Sem construir uma
+AST, a análise semântica coleta declarações e referências durante o parse e
+verifica incompatibilidade entre origem PIC A e destino PIC 9 em MOVE,
+identificadores duplicados no mesmo escopo, destinos PERFORM/GO TO não
+declarados e operações de arquivo sem SELECT e FD correspondentes.
 
 ## Compilar e executar
 
@@ -54,9 +60,9 @@ gcc -std=c11 -Wall -Wextra -Wpedantic -Werror main.c parser.c lexer.c token.c -o
 ```
 
 Se o caminho não for informado, o programa tenta abrir `teste.cob` no
-diretório atual. O programa informa erros sintáticos e léxicos com a posição
-no arquivo e retorna código `1` quando encontra erros. A opção `--tokens`
-mantém a saída detalhada do analisador léxico.
+diretório atual. O programa informa erros léxicos, sintáticos e semânticos com
+a posição no arquivo e retorna código `1` quando encontra erros. A opção
+`--tokens` mantém a saída detalhada do analisador léxico.
 
 ## Testes
 
@@ -70,8 +76,9 @@ gcc -std=c11 -Wall -Wextra -Wpedantic -Werror test_parser.c parser.c lexer.c tok
 A bateria cobre palavras-chave e identificadores, operadores, números com
 sinal, literais com aspas duplicadas, pontuação, comentários, limites de
 identificadores, números longos e identificadores COBOL que começam por
-dígitos. Os testes do parser verificam programas válidos e rejeitam entradas
-com erros sintáticos.
+dígitos. Os testes do parser também verificam compatibilidade de MOVE,
+unicidade/qualificação de nomes, destinos PERFORM/GO TO e a associação entre
+FILE-CONTROL, FD e operações de arquivo.
 
 ## Demonstração de erros léxicos
 
