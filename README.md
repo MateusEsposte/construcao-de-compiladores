@@ -56,11 +56,9 @@ traduz o subconjunto implementado e emite erro explícito para instruções aind
 não suportadas; blocos `EXEC` externos são omitidos com aviso, pois não há
 tradutor SQL/CICS.
 Entre as formas suportadas estão condições de classe `IS [NOT] NUMERIC` e
-condições relacionais em `WHEN`, expressões `LENGTH OF`, operações aritméticas
-com `GIVING`, grupos de dados em `ACCEPT`/`MOVE`/`DISPLAY` e `DIVIDE ...
-REMAINDER`. O runtime respeita comparações alfanuméricas com preenchimento de
-espaços e não emite avisos para falhas de abertura tratadas por `FILE STATUS`.
-A chamada `CALL 'PROGDATA' USING COD001A-REGISTRO` é fornecida pelo runtime C para
+condições relacionais em `WHEN`, operações aritméticas com `GIVING`, grupos de
+dados em `ACCEPT`/`MOVE`/`DISPLAY` e `DIVIDE ... REMAINDER`. A chamada
+`CALL 'PROGDATA' USING COD001A-REGISTRO` é fornecida pelo runtime C para
 popular a data/hora do sistema; outras chamadas externas ainda geram erro.
 
 ## Compilar e executar
