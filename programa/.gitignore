@@ -1,0 +1,8 @@
+# Arquivos gerados durante a compilação
+build/
+
+# Arquivos objeto
+*.o
+
+# Executáveis
+*.exe
