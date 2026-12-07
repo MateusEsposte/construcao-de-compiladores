@@ -18,7 +18,7 @@ $(COMPILER): $(SRC)
 	$(CC) $(CFLAGS) $(INCLUDES) $(SRC) -o $(COMPILER)
 
 generate: $(COMPILER)
-	$(COMPILER) tests/cobol/teste.cob -o $(GENERATED)
+	$(COMPILER) tests/cobol/teste.cob -I tests/cobol/copybooks -o $(GENERATED)
 
 $(TEST_EXEC): generate
 	$(CC) $(CFLAGS) $(GENERATED) -o $(TEST_EXEC)

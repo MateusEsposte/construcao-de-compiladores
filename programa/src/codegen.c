@@ -94,8 +94,7 @@ static int cg_words_equal(const char *left, const char *right)
     return *left == '\0' && *right == '\0';
 }
 
-static void cg_error(Codegen *codegen, const Token *token,
-                     const char *format, ...)
+static void cg_error(Codegen *codegen, const Token *token, const char *format, ...)
 {
     va_list arguments;
     fprintf(codegen->diagnostics, "Erro E de geracao na linha %d, coluna %d: ",
@@ -108,8 +107,7 @@ static void cg_error(Codegen *codegen, const Token *token,
     codegen->errors++;
 }
 
-static void cg_warning(Codegen *codegen, const Token *token,
-                       const char *format, ...)
+static void cg_warning(Codegen *codegen, const Token *token, const char *format, ...)
 {
     va_list arguments;
     fprintf(codegen->diagnostics,
@@ -123,8 +121,7 @@ static void cg_warning(Codegen *codegen, const Token *token,
     codegen->warnings++;
 }
 
-static int cg_reserve(void **items, size_t *capacity, size_t count,
-                      size_t item_size)
+static int cg_reserve(void **items, size_t *capacity, size_t count, size_t item_size)
 {
     if (count < *capacity) {
         return 1;
@@ -223,6 +220,22 @@ static void cg_copy_text(char *destination, size_t size, const char *source)
     snprintf(destination, size, "%s", source != NULL ? source : "");
 }
 
+static int cg_format_text(char *destination, size_t size, const char *format, ...)
+{
+    if (size == 0) {
+        return 0;
+    }
+
+    va_list arguments;
+    va_start(arguments, format);
+
+    int length = vsnprintf(destination, size, format, arguments);
+
+    va_end(arguments);
+
+    return length >= 0 && (size_t)length < size;
+}
+
 static void cg_uppercase(char *text)
 {
     for (unsigned char *cursor = (unsigned char *)text;
@@ -231,8 +244,7 @@ static void cg_uppercase(char *text)
     }
 }
 
-static int cg_add_label(Codegen *codegen, const Token *token, int index,
-                        int is_section)
+static int cg_add_label(Codegen *codegen, const Token *token, int index, int is_section)
 {
     if (!cg_reserve((void **)&codegen->labels, &codegen->label_capacity,
                     codegen->label_count, sizeof(*codegen->labels))) {
@@ -284,8 +296,7 @@ static int cg_file_index(const Codegen *codegen, const char *name)
     return -1;
 }
 
-static int cg_add_variable(Codegen *codegen, const char *key,
-                           const char *initial_value, int numeric)
+static int cg_add_variable(Codegen *codegen, const char *key, const char *initial_value, int numeric)
 {
     if (!cg_reserve((void **)&codegen->variables,
                     &codegen->variable_capacity,
@@ -301,8 +312,7 @@ static int cg_add_variable(Codegen *codegen, const char *key,
     return 1;
 }
 
-static int cg_add_record_field(Codegen *codegen, int file_index,
-                               const char *name, size_t length)
+static int cg_add_record_field(Codegen *codegen, int file_index, const char *name, size_t length)
 {
     CGFile *file = &codegen->files[file_index];
     if (length == 0 || length >= CG_TEXT_SIZE ||
@@ -324,10 +334,7 @@ static int cg_add_record_field(Codegen *codegen, int file_index,
     return 1;
 }
 
-static int cg_add_group_field(Codegen *codegen, const char *group,
-                              const char *field, size_t offset,
-                              size_t length, int filler,
-                              const char *initial_value)
+static int cg_add_group_field(Codegen *codegen, const char *group, const char *field, size_t offset, size_t length, int filler, const char *initial_value)
 {
     if (length == 0 || offset > CG_TEXT_SIZE - 1 - length ||
         !cg_reserve((void **)&codegen->group_fields,
@@ -410,8 +417,7 @@ static int cg_is_level(const Token *token)
     return (level >= 1 && level <= 49) || level == 77 || level == 88;
 }
 
-static int cg_picture_has_numeric(const Token *tokens, size_t start,
-                                  size_t end)
+static int cg_picture_has_numeric(const Token *tokens, size_t start, size_t end)
 {
     for (size_t i = start; i < end; i++) {
         if (tokens[i].type == TOK_PIC ||
@@ -433,8 +439,7 @@ static int cg_picture_has_numeric(const Token *tokens, size_t start,
     return 0;
 }
 
-static size_t cg_picture_storage(const Token *tokens, size_t start,
-                                 size_t end)
+static size_t cg_picture_storage(const Token *tokens, size_t start, size_t end)
 {
     for (size_t i = start; i < end; i++) {
         if (tokens[i].type != TOK_PIC &&
@@ -485,8 +490,7 @@ static size_t cg_picture_storage(const Token *tokens, size_t start,
     return 0;
 }
 
-static int cg_is_sentence_period(const Token *tokens, size_t index,
-                                size_t end)
+static int cg_is_sentence_period(const Token *tokens, size_t index, size_t end)
 {
     if (tokens[index].type != TOK_PERIOD) {
         return 0;
@@ -717,8 +721,7 @@ static int cg_label_stop(const Codegen *codegen, size_t target)
     return (int)codegen->label_count + 1;
 }
 
-static void cg_make_c_string(const char *source, char *destination,
-                             size_t destination_size)
+static void cg_make_c_string(const char *source, char *destination, size_t destination_size)
 {
     size_t used = 0;
     char quote = source != NULL &&
@@ -1028,21 +1031,30 @@ static int cg_token_is_operator(const Codegen *codegen, int *precedence,
     }
 }
 
-static void cg_make_numeric(CGExpression *expression)
+static int cg_make_numeric(CGExpression *expression)
 {
-    if (expression->is_string) {
-        char wrapped[CG_TEXT_SIZE];
-        snprintf(wrapped, sizeof(wrapped), "cobol_number(%s)",
-                 expression->text);
-        cg_copy_text(expression->text, sizeof(expression->text), wrapped);
-        expression->is_string = 0;
+    if (!expression->is_string) {
+        return 1;
     }
+
+    char wrapped[CG_TEXT_SIZE];
+
+    if (!cg_format_text(wrapped, sizeof(wrapped),
+                        "cobol_number(%s)", expression->text)) {
+        return 0;
+    }
+
+    cg_copy_text(expression->text, sizeof(expression->text), wrapped);
+    expression->is_string = 0;
+
+    return 1;
 }
 
 static int cg_parse_function(Codegen *codegen, CGExpression *expression)
 {
     const Token *command = cg_token(codegen);
     cg_advance(codegen);
+
     if (!cg_is_name(codegen)) {
         cg_error(codegen, command, "FUNCTION exige nome de funcao");
         return 0;
@@ -1055,25 +1067,33 @@ static int cg_parse_function(Codegen *codegen, CGExpression *expression)
 
     if (strcmp(name, "RANDOM") == 0 &&
         !cg_accept_type(codegen, TOK_LPAREN)) {
-        snprintf(expression->text, sizeof(expression->text),
-                 "cobol_random(0, 0)");
+        if (!cg_format_text(expression->text, sizeof(expression->text),
+                            "cobol_random(0, 0)")) {
+            cg_error(codegen, command, "expressao excede o limite de tamanho");
+            return 0;
+        }
+
         expression->is_string = 0;
         return 1;
     }
+
     if (!cg_accept_type(codegen, TOK_LPAREN)) {
         cg_error(codegen, command, "FUNCTION %s exige argumento", name);
         return 0;
     }
 
     int has_argument = !cg_is_type(codegen, TOK_RPAREN);
+
     CGExpression first;
     memset(&first, 0, sizeof(first));
+
     if (has_argument && !cg_parse_expression(codegen, 1, &first)) {
         return 0;
     }
 
     CGExpression second;
     memset(&second, 0, sizeof(second));
+
     if (strcmp(name, "MOD") == 0) {
         if (!has_argument || !cg_accept_type(codegen, TOK_COMMA) ||
             !cg_parse_expression(codegen, 1, &second)) {
@@ -1081,75 +1101,138 @@ static int cg_parse_function(Codegen *codegen, CGExpression *expression)
             return 0;
         }
     }
+
     if (!cg_accept_type(codegen, TOK_RPAREN)) {
         cg_error(codegen, cg_token(codegen),
                  "faltou fechar argumento de FUNCTION %s", name);
         return 0;
     }
+
     if (!has_argument && strcmp(name, "RANDOM") != 0) {
         cg_error(codegen, command, "FUNCTION %s exige argumento", name);
         return 0;
     }
 
     if (strcmp(name, "REVERSE") == 0) {
-        snprintf(expression->text, sizeof(expression->text),
-                 "cobol_reverse(%s)", first.text);
-        expression->is_string = 1;
-    } else if (strcmp(name, "ORD") == 0) {
-        snprintf(expression->text, sizeof(expression->text),
-                 "cobol_ord(%s)", first.text);
-        expression->is_string = 0;
-    } else if (strcmp(name, "INTEGER") == 0) {
-        cg_make_numeric(&first);
-        snprintf(expression->text, sizeof(expression->text),
-                 "cobol_integer(%s)", first.text);
-        expression->is_string = 0;
-    } else if (strcmp(name, "INTEGER-OF-DATE") == 0) {
-        cg_make_numeric(&first);
-        snprintf(expression->text, sizeof(expression->text),
-                 "cobol_integer_of_date(%s)", first.text);
-        expression->is_string = 0;
-    } else if (strcmp(name, "MOD") == 0) {
-        cg_make_numeric(&first);
-        cg_make_numeric(&second);
-        snprintf(expression->text, sizeof(expression->text),
-                 "cobol_mod(%s, %s)", first.text, second.text);
-        expression->is_string = 0;
-    } else if (strcmp(name, "RANDOM") == 0) {
-        if (has_argument) {
-            cg_make_numeric(&first);
+        if (!cg_format_text(expression->text, sizeof(expression->text),
+                            "cobol_reverse(%s)", first.text)) {
+            cg_error(codegen, command, "expressao excede o limite de tamanho");
+            return 0;
         }
-        snprintf(expression->text, sizeof(expression->text),
-                 has_argument ? "cobol_random(%s, 1)"
-                              : "cobol_random(0, 0)",
-                 first.text);
+        expression->is_string = 1;
+
+    } else if (strcmp(name, "ORD") == 0) {
+        if (!cg_format_text(expression->text, sizeof(expression->text),
+                            "cobol_ord(%s)", first.text)) {
+            cg_error(codegen, command, "expressao excede o limite de tamanho");
+            return 0;
+        }
         expression->is_string = 0;
+
+    } else if (strcmp(name, "INTEGER") == 0) {
+        if (!cg_make_numeric(&first)) {
+            cg_error(codegen, command, "expressao excede o limite de tamanho");
+            return 0;
+        }
+
+        if (!cg_format_text(expression->text, sizeof(expression->text),
+                            "cobol_integer(%s)", first.text)) {
+            cg_error(codegen, command, "expressao excede o limite de tamanho");
+            return 0;
+        }
+        expression->is_string = 0;
+
+    } else if (strcmp(name, "INTEGER-OF-DATE") == 0) {
+        if (!cg_make_numeric(&first)) {
+            cg_error(codegen, command, "expressao excede o limite de tamanho");
+            return 0;
+        }
+
+        if (!cg_format_text(expression->text, sizeof(expression->text),
+                            "cobol_integer_of_date(%s)", first.text)) {
+            cg_error(codegen, command, "expressao excede o limite de tamanho");
+            return 0;
+        }
+        expression->is_string = 0;
+
+    } else if (strcmp(name, "MOD") == 0) {
+        if (!cg_make_numeric(&first) || !cg_make_numeric(&second)) {
+            cg_error(codegen, command, "expressao excede o limite de tamanho");
+            return 0;
+        }
+
+        if (!cg_format_text(expression->text, sizeof(expression->text),
+                            "cobol_mod(%s, %s)", first.text, second.text)) {
+            cg_error(codegen, command, "expressao excede o limite de tamanho");
+            return 0;
+        }
+        expression->is_string = 0;
+
+    } else if (strcmp(name, "RANDOM") == 0) {
+        if (has_argument && !cg_make_numeric(&first)) {
+            cg_error(codegen, command, "expressao excede o limite de tamanho");
+            return 0;
+        }
+
+        if (has_argument) {
+            if (!cg_format_text(expression->text, sizeof(expression->text),
+                                "cobol_random(%s, 1)", first.text)) {
+                cg_error(codegen, command, "expressao excede o limite de tamanho");
+                return 0;
+            }
+        } else {
+            if (!cg_format_text(expression->text, sizeof(expression->text),
+                                "cobol_random(0, 0)")) {
+                cg_error(codegen, command, "expressao excede o limite de tamanho");
+                return 0;
+            }
+        }
+        expression->is_string = 0;
+
     } else if (strcmp(name, "LENGTH") == 0) {
-        snprintf(expression->text, sizeof(expression->text),
-                 "((double)strlen(%s))", first.text);
+        if (!cg_format_text(expression->text, sizeof(expression->text),
+                            "((double)strlen(%s))", first.text)) {
+            cg_error(codegen, command, "expressao excede o limite de tamanho");
+            return 0;
+        }
         expression->is_string = 0;
+
     } else {
         cg_error(codegen, command,
                  "FUNCTION %s ainda nao e suportada pela traducao para C",
                  name);
         return 0;
     }
+
     return 1;
 }
 
 static int cg_parse_primary(Codegen *codegen, CGExpression *expression)
 {
     const Token *token = cg_token(codegen);
+
     if (cg_accept_type(codegen, TOK_PLUS)) {
         return cg_parse_primary(codegen, expression);
     }
+
     if (cg_accept_type(codegen, TOK_MINUS)) {
         if (!cg_parse_primary(codegen, expression)) {
             return 0;
         }
-        cg_make_numeric(expression);
+
+        if (!cg_make_numeric(expression)) {
+            cg_error(codegen, token, "expressao excede o limite de tamanho");
+            return 0;
+        }
+
         char wrapped[CG_TEXT_SIZE];
-        snprintf(wrapped, sizeof(wrapped), "(-(%s))", expression->text);
+
+        if (!cg_format_text(wrapped, sizeof(wrapped),
+                            "(-(%s))", expression->text)) {
+            cg_error(codegen, token, "expressao excede o limite de tamanho");
+            return 0;
+        }
+
         cg_copy_text(expression->text, sizeof(expression->text), wrapped);
         return 1;
     }
@@ -1161,8 +1244,15 @@ static int cg_parse_primary(Codegen *codegen, CGExpression *expression)
                      "parenteses invalidos em expressao C");
             return 0;
         }
+
         char wrapped[CG_TEXT_SIZE];
-        snprintf(wrapped, sizeof(wrapped), "(%s)", expression->text);
+
+        if (!cg_format_text(wrapped, sizeof(wrapped),
+                            "(%s)", expression->text)) {
+            cg_error(codegen, token, "expressao excede o limite de tamanho");
+            return 0;
+        }
+
         cg_copy_text(expression->text, sizeof(expression->text), wrapped);
         return 1;
     }
@@ -1171,8 +1261,10 @@ static int cg_parse_primary(Codegen *codegen, CGExpression *expression)
         char number[256];
         cg_copy_text(number, sizeof(number), token->lexeme);
         cg_advance(codegen);
+
         const Token *comma = cg_token(codegen);
         const Token *fraction = cg_lookahead(codegen);
+
         if (codegen->decimal_point_is_comma &&
             comma->type == TOK_COMMA &&
             fraction->type == TOK_NUMERIC_LITERAL &&
@@ -1180,18 +1272,28 @@ static int cg_parse_primary(Codegen *codegen, CGExpression *expression)
             (size_t)comma->column ==
                 (size_t)token->column + strlen(token->lexeme) &&
             fraction->column == comma->column + 1) {
+
             size_t length = strlen(number);
-            if (length + strlen(cg_lookahead(codegen)->lexeme) + 2 <
-                sizeof(number)) {
+            size_t fraction_length = strlen(fraction->lexeme);
+
+            if (length + fraction_length + 2 < sizeof(number)) {
                 number[length++] = '.';
                 number[length] = '\0';
-                strncat(number, cg_lookahead(codegen)->lexeme,
+
+                strncat(number, fraction->lexeme,
                         sizeof(number) - length - 1);
+
                 cg_advance(codegen);
                 cg_advance(codegen);
             }
         }
-        snprintf(expression->text, sizeof(expression->text), "\"%s\"", number);
+
+        if (!cg_format_text(expression->text, sizeof(expression->text),
+                            "\"%s\"", number)) {
+            cg_error(codegen, token, "literal numerico excede o limite de tamanho");
+            return 0;
+        }
+
         expression->is_string = 1;
         return 1;
     }
@@ -1206,34 +1308,42 @@ static int cg_parse_primary(Codegen *codegen, CGExpression *expression)
 
     if (cg_is_type(codegen, TOK_ZERO) || cg_is_type(codegen, TOK_ZEROS)) {
         cg_advance(codegen);
-        cg_copy_text(expression->text, sizeof(expression->text),
-                     "\"0\"");
+        cg_copy_text(expression->text, sizeof(expression->text), "\"0\"");
         expression->is_string = 1;
         return 1;
     }
+
     if (cg_is_type(codegen, TOK_SPACES) || cg_is_word(codegen, "SPACE")) {
         cg_advance(codegen);
-        cg_copy_text(expression->text, sizeof(expression->text),
-                     "\" \"");
+        cg_copy_text(expression->text, sizeof(expression->text), "\" \"");
         expression->is_string = 1;
         return 1;
     }
+
     if (cg_is_type(codegen, TOK_LOW_VALUES)) {
         cg_advance(codegen);
         cg_copy_text(expression->text, sizeof(expression->text), "\"\"");
         expression->is_string = 1;
         return 1;
     }
+
     if (cg_is_word(codegen, "FUNCTION")) {
         return cg_parse_function(codegen, expression);
     }
+
     if (cg_is_name(codegen)) {
         char key[CG_TEXT_SIZE];
+
         if (!cg_parse_reference(codegen, key, 1)) {
             return 0;
         }
-        snprintf(expression->text, sizeof(expression->text),
-                 "cobol_get(%s)", key);
+
+        if (!cg_format_text(expression->text, sizeof(expression->text),
+                            "cobol_get(%s)", key)) {
+            cg_error(codegen, token, "expressao excede o limite de tamanho");
+            return 0;
+        }
+
         expression->is_string = 1;
         return 1;
     }
@@ -1260,16 +1370,33 @@ static int cg_parse_expression(Codegen *codegen, int minimum_precedence,
         if (!cg_parse_expression(codegen, precedence + 1, &right)) {
             return 0;
         }
-        cg_make_numeric(expression);
-        cg_make_numeric(&right);
-        char combined[CG_TEXT_SIZE];
-        if (strcmp(operator, "^") == 0) {
-            snprintf(combined, sizeof(combined), "cobol_power(%s,%s)",
-                     expression->text, right.text);
-        } else {
-            snprintf(combined, sizeof(combined), "(%s %s %s)",
-                     expression->text, operator, right.text);
+        if (!cg_make_numeric(expression) ||
+            !cg_make_numeric(&right)) {
+            cg_error(codegen, cg_token(codegen),
+                    "expressao excede o limite de tamanho");
+            return 0;
         }
+
+        char combined[CG_TEXT_SIZE];
+
+        int formatted;
+
+        if (strcmp(operator, "^") == 0) {
+            formatted = cg_format_text(
+                combined, sizeof(combined), "cobol_power(%s,%s)",
+                expression->text, right.text);
+        } else {
+            formatted = cg_format_text(
+                combined, sizeof(combined), "(%s %s %s)",
+                expression->text, operator, right.text);
+        }
+
+        if (!formatted) {
+            cg_error(codegen, cg_token(codegen),
+                    "expressao excede o limite de tamanho");
+            return 0;
+        }
+
         cg_copy_text(expression->text, sizeof(expression->text), combined);
         expression->is_string = 0;
     }
@@ -1283,76 +1410,120 @@ static int cg_parse_reference(Codegen *codegen, char key[CG_TEXT_SIZE],
         cg_error(codegen, cg_token(codegen), "esperado nome de variavel");
         return 0;
     }
+
     char name[CG_NAME_SIZE];
     cg_copy_text(name, sizeof(name), cg_token(codegen)->lexeme);
     cg_uppercase(name);
     cg_advance(codegen);
 
     char qualifiers[CG_TEXT_SIZE] = "";
+
     while (cg_is_word(codegen, "OF") || cg_is_word(codegen, "IN")) {
         cg_advance(codegen);
+
         if (!cg_is_name(codegen)) {
             cg_error(codegen, cg_token(codegen), "esperado qualificador");
             return 0;
         }
+
         size_t used = strlen(qualifiers);
-        if (used + strlen(cg_token(codegen)->lexeme) + 2 <
-            sizeof(qualifiers)) {
-            if (used != 0) {
-                qualifiers[used++] = '/';
-                qualifiers[used] = '\0';
-            }
-            strncat(qualifiers, cg_token(codegen)->lexeme,
-                    sizeof(qualifiers) - used - 1);
+        size_t part_length = strlen(cg_token(codegen)->lexeme);
+
+        if (used + part_length + 2 >= sizeof(qualifiers)) {
+            cg_error(codegen, cg_token(codegen),
+                     "qualificadores excedem o limite de tamanho");
+            return 0;
         }
+
+        if (used != 0) {
+            qualifiers[used++] = '/';
+            qualifiers[used] = '\0';
+        }
+
+        strncat(qualifiers, cg_token(codegen)->lexeme,
+                sizeof(qualifiers) - used - 1);
+
         cg_advance(codegen);
     }
 
     char resolved[CG_TEXT_SIZE];
     cg_copy_text(resolved, sizeof(resolved), name);
+
     if (qualifiers[0] != '\0') {
         char *part = qualifiers;
+
         while (part != NULL && *part != '\0') {
             char *separator = strchr(part, '/');
+
             if (separator != NULL) {
                 *separator = '\0';
             }
+
             size_t used = strlen(resolved);
-            if (used + strlen(part) + 5 < sizeof(resolved)) {
-                strncat(resolved, " OF ", sizeof(resolved) - used - 1);
-                strncat(resolved, part,
-                        sizeof(resolved) - strlen(resolved) - 1);
+            size_t part_length = strlen(part);
+
+            if (used + part_length + 5 >= sizeof(resolved)) {
+                cg_error(codegen, cg_token(codegen),
+                         "referencia qualificada excede o limite de tamanho");
+                return 0;
             }
+
+            strncat(resolved, " OF ", sizeof(resolved) - used - 1);
+            strncat(resolved, part,
+                    sizeof(resolved) - strlen(resolved) - 1);
+
             part = separator != NULL ? separator + 1 : NULL;
         }
     }
 
     char quoted[CG_TEXT_SIZE];
-    snprintf(quoted, sizeof(quoted), "\"%s\"", resolved);
+
+    if (!cg_format_text(quoted, sizeof(quoted), "\"%s\"", resolved)) {
+        cg_error(codegen, cg_token(codegen),
+                 "referencia excede o limite de tamanho");
+        return 0;
+    }
+
     if (consume_subscript && cg_accept_type(codegen, TOK_LPAREN)) {
         CGExpression index;
+
         if (!cg_parse_expression(codegen, 1, &index)) {
             cg_error(codegen, cg_token(codegen),
                      "indice de tabela invalido");
             return 0;
         }
-        cg_make_numeric(&index);
+
+        if (!cg_make_numeric(&index)) {
+            cg_error(codegen, cg_token(codegen),
+                     "indice excede o limite de tamanho");
+            return 0;
+        }
+
         if (cg_accept_type(codegen, TOK_COLON)) {
             CGExpression length;
+
             if (!cg_parse_expression(codegen, 1, &length)) {
                 return 0;
             }
         }
+
         if (!cg_accept_type(codegen, TOK_RPAREN)) {
             cg_error(codegen, cg_token(codegen),
                      "faltou fechar indice de tabela");
             return 0;
         }
-        snprintf(key, CG_TEXT_SIZE, "cobol_index(%s,%s)", quoted,
-                 index.text);
+
+        if (!cg_format_text(key, CG_TEXT_SIZE,
+                            "cobol_index(%s,%s)", quoted, index.text)) {
+            cg_error(codegen, cg_token(codegen),
+                     "referencia indexada excede o limite de tamanho");
+            return 0;
+        }
+
     } else {
         cg_copy_text(key, CG_TEXT_SIZE, quoted);
     }
+
     return 1;
 }
 
@@ -1415,6 +1586,7 @@ static int cg_parse_condition(Codegen *codegen, CGExpression *condition)
 {
     CGExpression left;
     int left_is_condition = 0;
+
     if (cg_accept_type(codegen, TOK_LPAREN)) {
         if (!cg_parse_condition(codegen, &left) ||
             !cg_accept_type(codegen, TOK_RPAREN)) {
@@ -1422,57 +1594,112 @@ static int cg_parse_condition(Codegen *codegen, CGExpression *condition)
                      "condicao entre parenteses invalida");
             return 0;
         }
+
         left_is_condition = 1;
+
     } else if (!cg_parse_expression(codegen, 1, &left)) {
         return 0;
     }
 
     const char *operator = NULL;
+
     if (cg_parse_relation(codegen, &operator)) {
         char comparison[CG_TEXT_SIZE];
+
         if (strcmp(operator, "IS NUMERIC") == 0) {
-            snprintf(comparison, sizeof(comparison),
-                     "cobol_is_numeric(%s)", left.text);
+            if (!cg_format_text(comparison, sizeof(comparison),
+                                "cobol_is_numeric(%s)", left.text)) {
+                cg_error(codegen, cg_token(codegen),
+                         "condicao excede o limite de tamanho");
+                return 0;
+            }
+
         } else if (strcmp(operator, "IS NOT NUMERIC") == 0) {
-            snprintf(comparison, sizeof(comparison),
-                     "!cobol_is_numeric(%s)", left.text);
+            if (!cg_format_text(comparison, sizeof(comparison),
+                                "!cobol_is_numeric(%s)", left.text)) {
+                cg_error(codegen, cg_token(codegen),
+                         "condicao excede o limite de tamanho");
+                return 0;
+            }
+
         } else {
             CGExpression right;
+
             if (!cg_parse_expression(codegen, 1, &right)) {
                 return 0;
             }
+
             if (!left.is_string || !right.is_string) {
-                cg_make_numeric(&left);
-                cg_make_numeric(&right);
-                snprintf(comparison, sizeof(comparison), "(%s %s %s)",
-                         left.text, operator, right.text);
+                if (!cg_make_numeric(&left) ||
+                    !cg_make_numeric(&right)) {
+                    cg_error(codegen, cg_token(codegen),
+                             "condicao excede o limite de tamanho");
+                    return 0;
+                }
+
+                if (!cg_format_text(comparison, sizeof(comparison),
+                                    "(%s %s %s)",
+                                    left.text, operator, right.text)) {
+                    cg_error(codegen, cg_token(codegen),
+                             "condicao excede o limite de tamanho");
+                    return 0;
+                }
+
             } else {
-                snprintf(comparison, sizeof(comparison),
-                         "(cobol_compare(%s,%s) %s 0)",
-                         left.text, right.text, operator);
+                if (!cg_format_text(comparison, sizeof(comparison),
+                                    "(cobol_compare(%s,%s) %s 0)",
+                                    left.text, right.text, operator)) {
+                    cg_error(codegen, cg_token(codegen),
+                             "condicao excede o limite de tamanho");
+                    return 0;
+                }
             }
         }
+
         cg_copy_text(left.text, sizeof(left.text), comparison);
         left.is_string = 0;
+
     } else if (!left_is_condition) {
         char truth[CG_TEXT_SIZE];
-        snprintf(truth, sizeof(truth), "cobol_truth(%s)", left.text);
+
+        if (!cg_format_text(truth, sizeof(truth),
+                            "cobol_truth(%s)", left.text)) {
+            cg_error(codegen, cg_token(codegen),
+                     "condicao excede o limite de tamanho");
+            return 0;
+        }
+
         cg_copy_text(left.text, sizeof(left.text), truth);
         left.is_string = 0;
     }
 
-    while (cg_is_type(codegen, TOK_AND) || cg_is_type(codegen, TOK_OR)) {
+    while (cg_is_type(codegen, TOK_AND) ||
+           cg_is_type(codegen, TOK_OR)) {
+
         int is_and = cg_is_type(codegen, TOK_AND);
         cg_advance(codegen);
+
         CGExpression right;
+
         if (!cg_parse_condition(codegen, &right)) {
             return 0;
         }
+
         char combined[CG_TEXT_SIZE];
-        snprintf(combined, sizeof(combined), "(%s %s %s)", left.text,
-                 is_and ? "&&" : "||", right.text);
+
+        if (!cg_format_text(combined, sizeof(combined),
+                            "(%s %s %s)",
+                            left.text,
+                            is_and ? "&&" : "||",
+                            right.text)) {
+            cg_error(codegen, cg_token(codegen),
+                     "condicao excede o limite de tamanho");
+            return 0;
+        }
+
         cg_copy_text(left.text, sizeof(left.text), combined);
     }
+
     *condition = left;
     return 1;
 }
@@ -1626,15 +1853,21 @@ static const char *cg_group_for_expression(const Codegen *codegen,
 {
     char group_expression[CG_TEXT_SIZE];
     char group[CG_TEXT_SIZE];
+
     for (size_t i = 0; i < codegen->group_field_count; i++) {
         cg_make_c_string(codegen->group_fields[i].group, group,
                          sizeof(group));
-        snprintf(group_expression, sizeof(group_expression),
-                 "cobol_get(%s)", group);
+
+        if (!cg_format_text(group_expression, sizeof(group_expression),
+                            "cobol_get(%s)", group)) {
+            continue;
+        }
+
         if (strcmp(group_expression, expression) == 0) {
             return codegen->group_fields[i].group;
         }
     }
+
     return NULL;
 }
 
@@ -1844,74 +2077,100 @@ static int cg_parse_perform(Codegen *codegen)
 {
     const Token *command = cg_token(codegen);
     cg_advance(codegen);
+
     if (cg_accept_word(codegen, "VARYING")) {
         char counter[CG_TEXT_SIZE];
+
         if (!cg_parse_reference(codegen, counter, 1) ||
             !cg_accept_type(codegen, TOK_FROM)) {
             cg_error(codegen, cg_token(codegen),
                      "PERFORM VARYING exige FROM");
             return 0;
         }
+
         CGExpression from;
+
         if (!cg_parse_expression(codegen, 1, &from) ||
             !cg_accept_type(codegen, TOK_BY)) {
             cg_error(codegen, cg_token(codegen),
                      "PERFORM VARYING exige BY");
             return 0;
         }
+
         CGExpression step;
+
         if (!cg_parse_expression(codegen, 1, &step) ||
             !cg_accept_type(codegen, TOK_UNTIL)) {
             cg_error(codegen, cg_token(codegen),
                      "PERFORM VARYING exige UNTIL");
             return 0;
         }
+
         CGExpression condition;
+
         if (!cg_parse_condition(codegen, &condition)) {
             return 0;
         }
-        cg_make_numeric(&from);
-        cg_make_numeric(&step);
+
+        if (!cg_make_numeric(&from) || !cg_make_numeric(&step)) {
+            cg_error(codegen, command,
+                     "expressao numerica de PERFORM excede o limite de tamanho");
+            return 0;
+        }
+
         if (!cg_emit(codegen, "cobol_set_number(%s, %s);", counter,
                      from.text) ||
             !cg_emit(codegen, "while (!(%s)) {", condition.text)) {
             return 0;
         }
+
         cg_indent(codegen);
+
         if (!cg_parse_statements(codegen, 0, 0, 1, 0, 0)) {
             return 0;
         }
+
         if (!cg_emit(codegen,
                      "cobol_set_number(%s, cobol_number(cobol_get(%s)) + (%s));",
                      counter, counter, step.text)) {
             return 0;
         }
+
         cg_unindent(codegen);
+
         if (!cg_emit(codegen, "}")) {
             return 0;
         }
+
         cg_accept_word(codegen, "END-PERFORM");
         return 1;
     }
 
     if (cg_accept_type(codegen, TOK_UNTIL)) {
         CGExpression condition;
+
         if (!cg_parse_condition(codegen, &condition) ||
             !cg_emit(codegen, "while (!(%s)) {", condition.text)) {
             return 0;
         }
+
         cg_indent(codegen);
+
         if (!cg_parse_statements(codegen, 0, 0, 1, 0, 0)) {
             return 0;
         }
+
         cg_unindent(codegen);
+
         if (!cg_emit(codegen, "}")) {
             return 0;
         }
+
         if (!cg_accept_word(codegen, "END-PERFORM")) {
             cg_error(codegen, command, "PERFORM inline exige END-PERFORM");
             return 0;
         }
+
         return 1;
     }
 
@@ -1919,35 +2178,46 @@ static int cg_parse_perform(Codegen *codegen)
         char target[CG_NAME_SIZE];
         cg_copy_text(target, sizeof(target), cg_token(codegen)->lexeme);
         cg_advance(codegen);
+
         int label_index = cg_label_index(codegen, target);
+
         if (label_index < 0) {
             cg_error(codegen, command,
                      "destino PERFORM '%s' nao encontrado", target);
             return 0;
         }
+
         if (cg_accept_type(codegen, TOK_UNTIL)) {
             CGExpression condition;
+
             if (!cg_parse_condition(codegen, &condition) ||
                 !cg_emit(codegen, "while (!(%s)) {", condition.text)) {
                 return 0;
             }
+
             cg_indent(codegen);
+
             if (!cg_parse_perform_target(codegen, label_index)) {
                 return 0;
             }
+
             cg_unindent(codegen);
             return cg_emit(codegen, "}");
         }
+
         return cg_parse_perform_target(codegen, label_index);
     }
 
     if (!cg_emit(codegen, "{")) {
         return 0;
     }
+
     cg_indent(codegen);
+
     if (!cg_parse_statements(codegen, 0, 0, 1, 0, 0)) {
         return 0;
     }
+
     cg_unindent(codegen);
     return cg_emit(codegen, "}");
 }
@@ -1956,27 +2226,41 @@ static int cg_parse_compute(Codegen *codegen)
 {
     const Token *command = cg_token(codegen);
     cg_advance(codegen);
+
     char target[CG_TEXT_SIZE];
+
     if (!cg_parse_reference(codegen, target, 1)) {
         return 0;
     }
+
     cg_accept_word(codegen, "ROUNDED");
+
     if (!cg_accept_type(codegen, TOK_EQUAL)) {
         cg_error(codegen, cg_token(codegen), "esperado '=' em COMPUTE");
         return 0;
     }
+
     CGExpression expression;
+
     if (!cg_parse_expression(codegen, 1, &expression)) {
         return 0;
     }
-    cg_make_numeric(&expression);
+
+    if (!cg_make_numeric(&expression)) {
+        cg_error(codegen, command,
+                 "expressao numerica de COMPUTE excede o limite de tamanho");
+        return 0;
+    }
+
     if (!cg_emit(codegen, "cobol_set_number(%s, %s);", target,
                  expression.text)) {
         cg_error(codegen, command, "falha ao gravar traducao de COMPUTE");
         return 0;
     }
+
     return 1;
 }
+
 
 static int cg_parse_arithmetic(Codegen *codegen)
 {
@@ -1988,12 +2272,18 @@ static int cg_parse_arithmetic(Codegen *codegen)
     if (!cg_parse_expression(codegen, 1, &value)) {
         return 0;
     }
-    cg_make_numeric(&value);
+
+    if (!cg_make_numeric(&value)) {
+        cg_error(codegen, command,
+                 "expressao numerica excede o limite de tamanho");
+        return 0;
+    }
 
     TokenType destination_clause =
         operation == TOK_ADD ? TOK_TO :
         operation == TOK_SUBTRACT ? TOK_FROM :
         operation == TOK_MULTIPLY ? TOK_BY : TOK_INTO;
+
     if (!cg_accept_type(codegen, destination_clause)) {
         cg_error(codegen, cg_token(codegen),
                  "clausula destino ausente em operacao aritmetica");
@@ -2002,6 +2292,7 @@ static int cg_parse_arithmetic(Codegen *codegen)
 
     char receivers[16][CG_TEXT_SIZE];
     size_t receiver_count = 0;
+
     while (!cg_is_type(codegen, TOK_EOF) &&
            !cg_is_type(codegen, TOK_PERIOD) &&
            !cg_statement_start(codegen) &&
@@ -2015,17 +2306,21 @@ static int cg_parse_arithmetic(Codegen *codegen)
            !cg_is_word(codegen, "NOT") &&
            !cg_is_word(codegen, "END-IF") &&
            !cg_is_word(codegen, "END-PERFORM")) {
+
         if (receiver_count == sizeof(receivers) / sizeof(receivers[0])) {
             cg_error(codegen, cg_token(codegen),
                      "demasiados destinos em operacao aritmetica");
             return 0;
         }
+
         if (!cg_parse_reference(codegen, receivers[receiver_count], 1)) {
             return 0;
         }
+
         receiver_count++;
         cg_accept_type(codegen, TOK_COMMA);
     }
+
     if (receiver_count == 0) {
         cg_error(codegen, command, "operacao aritmetica exige destino");
         return 0;
@@ -2034,6 +2329,7 @@ static int cg_parse_arithmetic(Codegen *codegen)
     int giving = cg_accept_word(codegen, "GIVING");
     char giving_targets[16][CG_TEXT_SIZE];
     size_t giving_count = 0;
+
     if (giving) {
         while (!cg_is_type(codegen, TOK_EOF) &&
                !cg_is_type(codegen, TOK_PERIOD) &&
@@ -2043,19 +2339,23 @@ static int cg_parse_arithmetic(Codegen *codegen)
                !cg_is_word(codegen, "NOT") &&
                !cg_is_word(codegen, "END-IF") &&
                !cg_is_word(codegen, "END-PERFORM")) {
+
             if (giving_count == sizeof(giving_targets) /
                                     sizeof(giving_targets[0])) {
                 cg_error(codegen, cg_token(codegen),
                          "demasiados destinos GIVING");
                 return 0;
             }
+
             if (!cg_parse_reference(codegen, giving_targets[giving_count],
                                     1)) {
                 return 0;
             }
+
             giving_count++;
             cg_accept_type(codegen, TOK_COMMA);
         }
+
         if (giving_count == 0) {
             cg_error(codegen, command, "clausula GIVING exige destino");
             return 0;
@@ -2064,6 +2364,7 @@ static int cg_parse_arithmetic(Codegen *codegen)
 
     char remainder_target[CG_TEXT_SIZE];
     int has_remainder = cg_accept_word(codegen, "REMAINDER");
+
     if (has_remainder) {
         if (operation != TOK_DIVIDE || !giving ||
             !cg_parse_reference(codegen, remainder_target, 1)) {
@@ -2078,6 +2379,7 @@ static int cg_parse_arithmetic(Codegen *codegen)
             operation == TOK_ADD ? "+" :
             operation == TOK_SUBTRACT ? "-" :
             operation == TOK_MULTIPLY ? "*" : "/";
+
         for (size_t i = 0; i < receiver_count; i++) {
             if (!cg_emit(codegen,
                          "cobol_set_number(%s, cobol_number(cobol_get(%s)) %s (%s));",
@@ -2088,81 +2390,94 @@ static int cg_parse_arithmetic(Codegen *codegen)
     } else {
         char expression[CG_TEXT_SIZE];
         size_t expression_length = 0;
-        int written;
+
         if (operation == TOK_ADD) {
-            written = snprintf(expression, sizeof(expression), "(%s",
-                               value.text);
+            if (!cg_format_text(expression, sizeof(expression), "(%s",
+                                value.text)) {
+                goto expression_too_long;
+            }
         } else if (operation == TOK_SUBTRACT) {
-            written = snprintf(expression, sizeof(expression),
-                               "(cobol_number(cobol_get(%s))", receivers[0]);
+            if (!cg_format_text(expression, sizeof(expression),
+                                "(cobol_number(cobol_get(%s))",
+                                receivers[0])) {
+                goto expression_too_long;
+            }
         } else if (operation == TOK_MULTIPLY) {
             if (receiver_count != 1) {
                 cg_error(codegen, command,
                          "MULTIPLY GIVING exige um unico destino BY");
                 return 0;
             }
-            written = snprintf(expression, sizeof(expression),
-                               "((%s) * cobol_number(cobol_get(%s)))",
-                               value.text, receivers[0]);
+
+            if (!cg_format_text(expression, sizeof(expression),
+                                "((%s) * cobol_number(cobol_get(%s)))",
+                                value.text, receivers[0])) {
+                goto expression_too_long;
+            }
         } else {
             if (receiver_count != 1) {
                 cg_error(codegen, command,
                          "DIVIDE GIVING exige um unico destino INTO");
                 return 0;
             }
-            written = snprintf(expression, sizeof(expression),
-                               "(cobol_number(cobol_get(%s)) / (%s))",
-                               receivers[0], value.text);
+
+            if (!cg_format_text(expression, sizeof(expression),
+                                "(cobol_number(cobol_get(%s)) / (%s))",
+                                receivers[0], value.text)) {
+                goto expression_too_long;
+            }
         }
-        if (written < 0 || (size_t)written >= sizeof(expression)) {
-            cg_error(codegen, command,
-                     "expressao aritmetica GIVING excede o limite suportado");
-            return 0;
-        }
-        expression_length = (size_t)written;
+
+        expression_length = strlen(expression);
+
         if (operation == TOK_ADD || operation == TOK_SUBTRACT) {
             for (size_t i = operation == TOK_ADD ? 0 : 1;
                  i < receiver_count; i++) {
-                written = snprintf(expression + expression_length,
-                                   sizeof(expression) - expression_length,
-                                   " %s cobol_number(cobol_get(%s))",
-                                   "+",
-                                   receivers[i]);
+
+                int written = snprintf(
+                    expression + expression_length,
+                    sizeof(expression) - expression_length,
+                    " %s cobol_number(cobol_get(%s))",
+                    "+", receivers[i]);
+
                 if (written < 0 ||
                     (size_t)written >= sizeof(expression) -
                                            expression_length) {
-                    cg_error(codegen, command,
-                             "expressao aritmetica GIVING excede o limite suportado");
-                    return 0;
+                    goto expression_too_long;
                 }
+
                 expression_length += (size_t)written;
             }
+
             if (operation == TOK_SUBTRACT) {
-                written = snprintf(expression + expression_length,
-                                   sizeof(expression) - expression_length,
-                                   " - (%s)", value.text);
+                int written = snprintf(
+                    expression + expression_length,
+                    sizeof(expression) - expression_length,
+                    " - (%s)", value.text);
+
                 if (written < 0 ||
                     (size_t)written >= sizeof(expression) -
                                            expression_length) {
-                    cg_error(codegen, command,
-                             "expressao aritmetica GIVING excede o limite suportado");
-                    return 0;
+                    goto expression_too_long;
                 }
+
                 expression_length += (size_t)written;
             }
-            if (snprintf(expression + expression_length,
-                         sizeof(expression) - expression_length, ")") < 0) {
-                cg_error(codegen, command,
-                         "falha ao construir expressao aritmetica GIVING");
-                return 0;
+
+            if (!cg_format_text(expression + expression_length,
+                                sizeof(expression) - expression_length,
+                                ")")) {
+                goto expression_too_long;
             }
         }
+
         for (size_t i = 0; i < giving_count; i++) {
             if (!cg_emit(codegen, "cobol_set_number(%s, %s);",
                          giving_targets[i], expression)) {
                 return 0;
             }
         }
+
         if (has_remainder &&
             !cg_emit(codegen,
                      "cobol_set_number(%s, cobol_number(cobol_get(%s)) - ((long)(%s) * (%s)));",
@@ -2170,8 +2485,15 @@ static int cg_parse_arithmetic(Codegen *codegen)
             return 0;
         }
     }
+
     return 1;
+
+expression_too_long:
+    cg_error(codegen, command,
+             "expressao aritmetica GIVING excede o limite suportado");
+    return 0;
 }
+
 
 static int cg_parse_open(Codegen *codegen)
 {
@@ -2370,20 +2692,24 @@ static int cg_parse_read(Codegen *codegen)
     return 1;
 }
 
+
 static int cg_parse_write(Codegen *codegen)
 {
     const Token *command = cg_token(codegen);
     cg_advance(codegen);
+
     if (!cg_is_name(codegen)) {
         cg_error(codegen, command, "WRITE exige nome de registro");
         return 0;
     }
+
     char record[CG_NAME_SIZE];
     cg_copy_text(record, sizeof(record), cg_token(codegen)->lexeme);
     cg_advance(codegen);
 
     CGExpression value;
     int from_supplied = cg_accept_word(codegen, "FROM");
+
     if (from_supplied) {
         if (!cg_parse_simple_value(codegen, &value)) {
             return 0;
@@ -2391,55 +2717,81 @@ static int cg_parse_write(Codegen *codegen)
     } else {
         char quoted[CG_TEXT_SIZE];
         cg_make_c_string(record, quoted, sizeof(quoted));
-        snprintf(value.text, sizeof(value.text), "cobol_get(%s)", quoted);
+
+        if (!cg_format_text(value.text, sizeof(value.text),
+                            "cobol_get(%s)", quoted)) {
+            cg_error(codegen, command,
+                     "referencia de registro excede o limite de tamanho");
+            return 0;
+        }
+
         value.is_string = 1;
     }
 
     int file_index = cg_file_index(codegen, record);
+
     if (file_index < 0 || codegen->files[file_index].record[0] == '\0') {
         cg_error(codegen, command,
                  "registro '%s' nao associado a um FD", record);
         return 0;
     }
+
     if (!from_supplied && codegen->files[file_index].record[0] != '\0') {
         char record_name[CG_TEXT_SIZE];
+
         cg_make_c_string(codegen->files[file_index].record, record_name,
                          sizeof(record_name));
+
         if (!cg_emit_record_pack(codegen, file_index, record_name)) {
             return 0;
         }
-        snprintf(value.text, sizeof(value.text), "cobol_get(%s)",
-                 record_name);
+
+        if (!cg_format_text(value.text, sizeof(value.text),
+                            "cobol_get(%s)", record_name)) {
+            cg_error(codegen, command,
+                     "referencia de registro excede o limite de tamanho");
+            return 0;
+        }
     }
+
     char file_name[CG_TEXT_SIZE];
+
     cg_make_c_string(codegen->files[file_index].name, file_name,
                      sizeof(file_name));
+
     if (!cg_emit(codegen, "cobol_write(%s, %s);", file_name, value.text)) {
         return 0;
     }
+
     if (cg_is_type(codegen, TOK_INVALID) || cg_is_type(codegen, TOK_NOT)) {
         cg_warning(codegen, command,
                    "tratamento INVALID KEY de WRITE e ignorado no C");
+
         while (!cg_is_type(codegen, TOK_EOF) &&
                !cg_is_type(codegen, TOK_PERIOD) &&
                !cg_statement_start(codegen)) {
             cg_advance(codegen);
         }
     }
+
     cg_accept_word(codegen, "END-WRITE");
     return 1;
 }
+
+
 
 static int cg_parse_evaluate(Codegen *codegen)
 {
     const Token *command = cg_token(codegen);
     cg_advance(codegen);
+
     CGExpression selector;
     if (!cg_parse_expression(codegen, 1, &selector)) {
         return 0;
     }
 
     int first = 1;
+
     while (cg_accept_type(codegen, TOK_WHEN)) {
         if (cg_accept_word(codegen, "OTHER")) {
             if (!cg_emit(codegen, first ? "{ " : "} else {")) {
@@ -2449,67 +2801,106 @@ static int cg_parse_evaluate(Codegen *codegen)
             const char *operator = NULL;
             int errors_before = codegen->errors;
             int has_relation = cg_parse_relation(codegen, &operator);
+
             char condition[CG_TEXT_SIZE];
+
             if (has_relation &&
                 (strcmp(operator, "IS NUMERIC") == 0 ||
                  strcmp(operator, "IS NOT NUMERIC") == 0)) {
-                snprintf(condition, sizeof(condition),
-                         strcmp(operator, "IS NUMERIC") == 0
-                             ? "cobol_is_numeric(%s)"
-                             : "!cobol_is_numeric(%s)",
-                         selector.text);
+
+                if (!cg_format_text(
+                        condition, sizeof(condition),
+                        strcmp(operator, "IS NUMERIC") == 0
+                            ? "cobol_is_numeric(%s)"
+                            : "!cobol_is_numeric(%s)",
+                        selector.text)) {
+                    goto condition_too_long;
+                }
+
             } else if (has_relation) {
                 CGExpression value;
+
                 if (!cg_parse_expression(codegen, 1, &value)) {
                     return 0;
                 }
+
                 if (strcmp(operator, "==") == 0 ||
                     strcmp(operator, "!=") == 0) {
-                    snprintf(condition, sizeof(condition),
-                             "(cobol_compare(%s,%s) %s 0)",
-                             selector.text, value.text, operator);
+
+                    if (!cg_format_text(
+                            condition, sizeof(condition),
+                            "(cobol_compare(%s,%s) %s 0)",
+                            selector.text, value.text, operator)) {
+                        goto condition_too_long;
+                    }
+
                 } else {
-                    snprintf(condition, sizeof(condition),
-                             "(cobol_number(%s) %s cobol_number(%s))",
-                             selector.text, operator, value.text);
+                    if (!cg_format_text(
+                            condition, sizeof(condition),
+                            "(cobol_number(%s) %s cobol_number(%s))",
+                            selector.text, operator, value.text)) {
+                        goto condition_too_long;
+                    }
                 }
+
             } else {
                 if (codegen->errors != errors_before) {
                     return 0;
                 }
+
                 CGExpression value;
+
                 if (!cg_parse_expression(codegen, 1, &value)) {
                     return 0;
                 }
-                snprintf(condition, sizeof(condition),
-                         "cobol_compare(%s,%s) == 0",
-                         selector.text, value.text);
+
+                if (!cg_format_text(
+                        condition, sizeof(condition),
+                        "cobol_compare(%s,%s) == 0",
+                        selector.text, value.text)) {
+                    goto condition_too_long;
+                }
             }
+
             if (!cg_emit(codegen, "%sif (%s) {",
                          first ? "" : "} else ", condition)) {
                 return 0;
             }
         }
+
         cg_indent(codegen);
+
         if (!cg_parse_statements(codegen, 0, 0, 0, 1, 1)) {
             return 0;
         }
+
         cg_unindent(codegen);
         first = 0;
     }
+
     if (first) {
         cg_error(codegen, command, "EVALUATE exige clausula WHEN");
         return 0;
     }
+
     if (!cg_emit(codegen, "}")) {
         return 0;
     }
+
     if (!cg_accept_type(codegen, TOK_END_EVALUATE)) {
         cg_error(codegen, command, "EVALUATE exige END-EVALUATE");
         return 0;
     }
+
     return 1;
+
+condition_too_long:
+    cg_error(codegen, command,
+             "condicao de EVALUATE excede o limite de tamanho");
+    return 0;
 }
+
+
 
 static int cg_parse_inspect(Codegen *codegen)
 {
@@ -2518,6 +2909,7 @@ static int cg_parse_inspect(Codegen *codegen)
 
     char target[CG_TEXT_SIZE] = "";
     CGExpression source;
+
     if (cg_is_word(codegen, "FUNCTION")) {
         if (!cg_parse_simple_value(codegen, &source)) {
             return 0;
@@ -2526,18 +2918,29 @@ static int cg_parse_inspect(Codegen *codegen)
         if (!cg_parse_reference(codegen, target, 1)) {
             return 0;
         }
-        snprintf(source.text, sizeof(source.text), "cobol_get(%s)", target);
+
+        if (!cg_format_text(source.text, sizeof(source.text),
+                            "cobol_get(%s)", target)) {
+            cg_error(codegen, command,
+                     "referencia INSPECT excede o limite de tamanho");
+            return 0;
+        }
+
         source.is_string = 1;
     }
 
     if (cg_accept_word(codegen, "TALLYING")) {
         char tally_target[CG_TEXT_SIZE];
+
         if (!cg_parse_reference(codegen, tally_target, 1)) {
             return 0;
         }
+
         int clauses = 0;
+
         while (cg_accept_word(codegen, "FOR")) {
             int mode = 0;
+
             if (cg_accept_word(codegen, "LEADING")) {
                 mode = 1;
             } else if (cg_accept_word(codegen, "TRAILING")) {
@@ -2547,7 +2950,9 @@ static int cg_parse_inspect(Codegen *codegen)
                          "INSPECT TALLYING exige ALL, LEADING ou TRAILING");
                 return 0;
             }
+
             CGExpression pattern;
+
             if (!cg_parse_simple_value(codegen, &pattern) ||
                 !cg_emit(codegen,
                          "cobol_set_number(%s, cobol_number(cobol_get(%s)) + "
@@ -2556,26 +2961,32 @@ static int cg_parse_inspect(Codegen *codegen)
                          pattern.text, mode)) {
                 return 0;
             }
+
             clauses++;
         }
+
         if (clauses == 0) {
             cg_error(codegen, command,
                      "INSPECT TALLYING exige clausula FOR");
             return 0;
         }
+
     } else if (cg_accept_word(codegen, "REPLACING")) {
         if (target[0] == '\0') {
             cg_error(codegen, command,
                      "INSPECT REPLACING exige identificador");
             return 0;
         }
+
         if (!cg_accept_word(codegen, "ALL")) {
             cg_error(codegen, cg_token(codegen),
                      "INSPECT REPLACING suporta apenas ALL");
             return 0;
         }
+
         CGExpression from;
         CGExpression to;
+
         if (!cg_parse_simple_value(codegen, &from) ||
             !cg_accept_type(codegen, TOK_BY) ||
             !cg_parse_simple_value(codegen, &to)) {
@@ -2583,11 +2994,13 @@ static int cg_parse_inspect(Codegen *codegen)
                      "INSPECT REPLACING exige padrao BY substituicao");
             return 0;
         }
+
         if (!cg_emit(codegen,
                      "cobol_set(%s, cobol_replace_all(cobol_get(%s), %s, %s));",
                      target, target, from.text, to.text)) {
             return 0;
         }
+
     } else {
         cg_error(codegen, command,
                  "INSPECT exige TALLYING ou REPLACING");
@@ -2597,6 +3010,7 @@ static int cg_parse_inspect(Codegen *codegen)
     cg_accept_word(codegen, "END-INSPECT");
     return 1;
 }
+
 
 static int cg_parse_statement(Codegen *codegen)
 {
