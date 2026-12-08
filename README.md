@@ -63,14 +63,40 @@ popular a data/hora do sistema; outras chamadas externas ainda geram erro.
 
 ## Compilar e executar
 
-No PowerShell, dentro desta pasta:
+O Makefile fica na pasta `programa/`. Execute os comandos a partir dela. No
+Windows com MinGW, use `mingw32-make` no PowerShell:
 
 ```powershell
-gcc -std=c11 -Wall -Wextra -Wpedantic -Werror main.c compiler.c codegen.c parser.c lexer.c token.c -o compilador.exe
-.\compilador.exe .\teste.cob -I .\copybooks -o .\teste_gerado.c
-.\compilador.exe --tokens .\teste.cob
-gcc -std=c11 -Wall -Wextra -Wpedantic -Werror .\teste_gerado.c -o .\teste.exe
-.\teste.exe
+cd programa
+mingw32-make generate
+Get-Content build/generated/teste_gerado.c
+mingw32-make run
+```
+
+No Linux, macOS, WSL ou Git Bash, use `make` e `cat` no lugar de
+`mingw32-make` e `Get-Content`:
+
+```sh
+cd programa
+make generate
+cat build/generated/teste_gerado.c
+make run
+```
+
+`generate` compila o compilador em `build/bin/compilador[.exe]` e traduz
+`tests/cobol/teste.cob` para `build/generated/teste_gerado.c`. `run` compila o
+C gerado e executa `build/bin/teste[.exe]`. O Makefile cria as pastas de saída
+e aceita os comandos nativos do Windows e de shells Unix.
+
+Para compilar e analisar outro fonte manualmente, a partir de `programa/`:
+
+```powershell
+New-Item -ItemType Directory -Force build\bin, build\generated | Out-Null
+gcc -std=c11 -Wall -Wextra -Wpedantic -Werror -Iinclude src/main.c src/compiler.c src/codegen.c src/parser.c src/lexer.c src/token.c -o build/bin/compilador.exe
+.\build\bin\compilador.exe tests\cobol\teste.cob -I tests\cobol\copybooks -o build\generated\teste_gerado.c
+.\build\bin\compilador.exe --tokens tests\cobol\teste.cob
+gcc -std=c11 -Wall -Wextra -Wpedantic -Werror build\generated\teste_gerado.c -o build\bin\teste.exe
+.\build\bin\teste.exe
 ```
 
 Se o caminho do fonte não for informado, o programa tenta abrir `teste.cob` no
@@ -85,14 +111,16 @@ trabalho que contém os arquivos de dados usados pelo programa.
 
 ## Testes
 
+Execute a partir da pasta `programa/`:
+
 ```powershell
-gcc -std=c11 -Wall -Wextra -Wpedantic -Werror test_lexer.c lexer.c token.c -o test_lexer.exe
+gcc -std=c11 -Wall -Wextra -Wpedantic -Werror -Iinclude tests/unit/test_lexer.c src/lexer.c src/token.c -o test_lexer.exe
 .\test_lexer.exe
-gcc -std=c11 -Wall -Wextra -Wpedantic -Werror test_parser.c parser.c lexer.c token.c -o test_parser.exe
+gcc -std=c11 -Wall -Wextra -Wpedantic -Werror -Iinclude tests/unit/test_parser.c src/parser.c src/lexer.c src/token.c -o test_parser.exe
 .\test_parser.exe
-gcc -std=c11 -Wall -Wextra -Wpedantic -Werror test_codegen.c codegen.c lexer.c token.c -o test_codegen.exe
+gcc -std=c11 -Wall -Wextra -Wpedantic -Werror -Iinclude tests/unit/test_codegen.c src/codegen.c src/lexer.c src/token.c -o test_codegen.exe
 .\test_codegen.exe
-gcc -std=c11 -Wall -Wextra -Wpedantic -Werror test_compiler.c compiler.c codegen.c parser.c lexer.c token.c -o test_compiler.exe
+gcc -std=c11 -Wall -Wextra -Wpedantic -Werror -Iinclude tests/unit/test_compiler.c src/compiler.c src/codegen.c src/parser.c src/lexer.c src/token.c -o test_compiler.exe
 .\test_compiler.exe
 ```
 
